@@ -69,7 +69,17 @@ class CancelRunIntent(WireModel):
     run_id: UUID
 
 
-Intent = CreateCaseIntent | StatusIntent | MessageIntent | StartRunIntent | CancelRunIntent
+class ClarificationReplyIntent(WireModel):
+    schema_version: Literal["policyops.clarification-reply-intent/v1"] = "policyops.clarification-reply-intent/v1"
+    operation: Literal["run.start"] = "run.start"
+    case_id: UUID
+    expected_version: PositiveVersion
+    clarification_run_id: UUID
+    candidates_sha256: Sha256Hex
+    reply: MessageText
+
+
+Intent = CreateCaseIntent | StatusIntent | MessageIntent | StartRunIntent | CancelRunIntent | ClarificationReplyIntent
 
 
 def intent_sha256(intent: Intent) -> str:

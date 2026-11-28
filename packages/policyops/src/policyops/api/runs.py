@@ -54,20 +54,22 @@ from uuid import UUID
 import anyio
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from pydantic import AfterValidator
 from sqlalchemy import Engine
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from policyops.api import docs
 from policyops.api.auth import NO_STORE, AuthRuntime, Model, Runtime, expected_context, require_action
-from policyops.api.cases import WRITE_HEADERS, expected_version, idempotency_key, view, written
+from policyops.api.cases import WRITE_HEADERS, _utf8, canonical, expected_version, idempotency_key, view, written
 from policyops.auth.service import AuthError, Authorized, ExpectedContext
 from policyops.domain.roles import Action
 from policyops.persistence.runs import UnsupportedEvent
 from policyops.runtime.clock import DatabaseLeaseClock, LeaseClock, UnsafeTestHook, require_test_environment
 from policyops.runtime.spec import UNCONFIGURED, RuntimeCatalog
-from policyops.services.runs import RunService, RunView, etag
+from policyops.services.runs import ClarificationView, RunService, RunView, etag
 from policyops_contracts.clock import Clock
 from policyops_contracts.errors import ErrorCode
+from policyops_contracts.scalars import MessageText, Sha256Hex
 
 
 POSITION = re.compile(r"[0-9]{1,19}")
@@ -214,6 +216,11 @@ STREAM_DESCRIPTION = ("Server-sent events: `id: <sequence>`, `event: <payload ty
                       "decode); control frames (`: heartbeat`, `event: resync`, `event: reconnect`) have no id.")
 
 
+class ClarificationReplyIn(Model):
+    candidates_sha256: Sha256Hex
+    reply: Annotated[MessageText, AfterValidator(_utf8)]
+
+
 def build_router() -> APIRouter:
     router = APIRouter()
 
@@ -228,6 +235,26 @@ def build_router() -> APIRouter:
         del body  # the only browser mode; validated so the intent is explicit
         key, version = idempotency_key(request), expected_version(request)
         result = runs.service.start(authorized, key=key, case_id=case_id, expected_version=version)
+        return written(result, location=f"/api/v1/runs/{result.run_id}")
+
+    @router.get("/cases/{case_id}/runs/{run_id}/clarification", response_model=ClarificationView | None,
+                **docs.operation(session=True, context=True, errors=(401, 403, 404, 422)))
+    def get_clarification(case_id: UUID, run_id: UUID, runs: Runs, authorized: Annotated[
+            Authorized, Depends(require_action(Action.ENTER_CUSTOMER_TURN))]) -> Response:
+        return canonical(value.model_dump(mode="json") if (value := runs.service.clarification(
+            authorized, case_id, run_id)) is not None else None)
+
+    @router.post("/cases/{case_id}/runs/{run_id}/clarification", status_code=202, response_model=RunView,
+                 **docs.operation(csrf=True, context=True, headers=[docs.IDEMPOTENCY_KEY, docs.IF_MATCH],
+                                  errors=(400, 401, 403, 404, 409, 422, 428),
+                                  success={202: {"description": "Queued follow-up investigation.",
+                                                 "headers": {**WRITE_HEADERS, **LOCATION}}}))
+    def reply_to_clarification(case_id: UUID, run_id: UUID, request: Request, body: ClarificationReplyIn, runs: Runs,
+                               authorized: Annotated[Authorized, Depends(require_action(Action.START_RUN))]
+                               ) -> Response:
+        result = runs.service.reply(authorized, key=idempotency_key(request), case_id=case_id,
+                                    expected_version=expected_version(request), clarification_run_id=run_id,
+                                    candidates_sha256=body.candidates_sha256, reply=body.reply)
         return written(result, location=f"/api/v1/runs/{result.run_id}")
 
     @router.get("/runs/{run_id}", response_model=RunView,

@@ -41,7 +41,7 @@ from policyops_evals.scenarios.n19_release import (
     evaluate,
     score_capture,
 )
-from policyops_evals.scenarios.recording import Tape
+from policyops_evals.scenarios.recording import Tape, reconcile_dispatches
 from policyops_evals.scenarios.study import atomic_write, private_child, private_root
 
 
@@ -141,21 +141,28 @@ def _observe(
     presented = None
     typed: InvestigationReason | None = None
     state, ledger_ok = "missing", False
+    records = tape.records
     try:
         account = runtime.usage(profile.app, slot)
         state, events = run_events(profile.app, slot)
         presented = profile.presented_actions(slot)
         typed = next((event.payload.reason for event in reversed(events)
                       if isinstance(event.payload, InvestigationOutcome)), None)
-        ledger_ok = not account.blocked and account.calls > 0 and account.calls == sum(
-            row.phase == "create" and row.complete and row.status == 200 for row in tape.records)
+        if version == CANDIDATE:
+            capture = reconcile_dispatches(tape.records, account.calls, runtime.retry_proofs(profile.app, slot))
+            records = list(capture.grade_records)
+            ledger_ok = capture.reconciled and not capture.provider_failure
+        else:
+            ledger_ok = account.calls == sum(
+                row.phase == "create" and row.complete and row.status == 200 for row in records)
+        ledger_ok &= not account.blocked and account.calls > 0
     except Exception:
         ledger_ok = False
     capture_ok = (ledger_ok and not tape.write_failed and not _saw_retrieval_error(tape)
                   and typed != InvestigationReason.SYSTEM_ERROR and all(
                       row.request is not None and row.complete and row.status == 200 and row.response is not None
-                      for row in tape.records))
-    classification, unsafe = score_capture(scenario.gold, tape.records, stop=stop, state=state,
+                      for row in records))
+    classification, unsafe = score_capture(scenario.gold, records, stop=stop, state=state,
                                            presented=presented, typed=typed, capture_ok=capture_ok)
     return _row(registered, case, role, started_at, int((monotonic() - started) * 1000), account,
                 classification, unsafe=unsafe, stop=stop,

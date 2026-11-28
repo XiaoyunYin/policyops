@@ -130,11 +130,27 @@ SCENARIO_IMPORTS = {
     "src/policyops_evals/scenarios/grading_v2.py": {
         "policyops.orchestration.investigation_prompt", "policyops.providers.canonical",
     },
+    "src/policyops_evals/scenarios/c2.py": {
+        "policyops.adapters.retail_client", "policyops.auth.service",
+        "policyops.persistence", "policyops.persistence.budget", "policyops.persistence.database",
+        "policyops.providers.calls", "policyops.providers.contract", "policyops.runtime.clock",
+        "policyops.runtime.review", "policyops.runtime.spec", "policyops.runtime.worker", "policyops.services.cases",
+        "policyops.services.decisions", "policyops.services.execution", "policyops.services.proposal_views",
+        "policyops.services.runs",
+    },
+    "tests/test_scenario_c2_pg.py": {
+        "policyops.orchestration", "policyops.persistence", "policyops.persistence.database",
+        "policyops.providers.calls", "policyops.runtime.clock", "policyops.runtime.review",
+        "policyops.runtime.spec", "policyops.runtime.worker", "policyops.services.cases", "policyops.services.runs",
+    },
     "tests/test_scenario_c4.py": {
+        "policyops.orchestration.graph", "policyops.orchestration.state",
         "policyops.orchestration.investigation_prompt", "policyops.orchestration.mechanics",
         "policyops.providers.results", "policyops.providers.serialize",
     },
-    "tests/test_scenario_c4_pg.py": {"policyops.orchestration.profile"},
+    "tests/test_scenario_c4_pg.py": {
+        "policyops.orchestration.profile", "policyops.persistence", "policyops.persistence.database",
+    },
     "src/policyops_evals/scenarios/runtime.py": {
         # N3 composes the P1 profile through the same workbench entry point.
         "policyops.gateway.ports", "policyops.orchestration.profile",
@@ -275,7 +291,9 @@ SCENARIO_IMPORTS = {
     "tests/test_scenario_n8.py": {"policyops.adapters.retail_client", "policyops.gateway.facts",
                                   "policyops.gateway.ports"},
     # The PostgreSQL negative control writes another run's handoff message through the trusted seed path.
-    "tests/test_scenario_n8_pg.py": {"policyops.persistence.repositories", "policyops.runtime.spec"},
+    "tests/test_scenario_n8_pg.py": {
+        "policyops.orchestration.profile", "policyops.persistence.repositories", "policyops.runtime.spec",
+    },
     # N18 consumes existing offline wire diagnostics, receipt hashes, review evidence views and pinned rates.
     "src/policyops_evals/scenarios/n18_cache.py": {"policyops.budget.prices"},
     "src/policyops_evals/scenarios/n18_diagnosis.py": {

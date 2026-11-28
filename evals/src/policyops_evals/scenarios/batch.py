@@ -24,7 +24,14 @@ from policyops_contracts.stops import StopReason
 from policyops_evals.scenarios import Refused, read_bounded
 from policyops_evals.scenarios.cases import Scenario
 from policyops_evals.scenarios.grading import Grade, _tool_outputs, grade_slot
-from policyops_evals.scenarios.recording import Tape, first_consequential_call, object_from
+from policyops_evals.scenarios.recording import (
+    AttemptCapture,
+    RetryProof,
+    Tape,
+    first_consequential_call,
+    object_from,
+    reconcile_dispatches,
+)
 from policyops_evals.scenarios.runtime import Slot, Summary, configuration, terminal_outcome
 from policyops_evals.scenarios.study import (
     MAX_FAILURE_STREAK,
@@ -51,6 +58,7 @@ class Ledger(BaseModel):
     price_revision: str | None = None
     overrun: bool = False
     contract_block: bool = False
+    retry_proofs: tuple[RetryProof, ...] = Field(default=(), exclude_if=lambda proofs: not proofs)
 
     @property
     def upper(self) -> Decimal:
@@ -72,6 +80,7 @@ class Result(BaseModel):
     decision_ms: Latency | None = None
     terminal_ms: Latency | None = None
     tape_sha256: Sha256Hex | None = None
+    dispatch_attempts: tuple[AttemptCapture, ...] = Field(default=(), exclude_if=lambda attempts: not attempts)
 
 
 @dataclass(frozen=True)
@@ -140,7 +149,13 @@ class AppBackend:
                 LEFT JOIN app.budget_scopes s ON s.workspace_id = r.workspace_id AND s.run_id = r.id
                 CROSS JOIN LATERAL (
                     SELECT count(*) AS attempts,
-                        count(*) FILTER (WHERE state IN ('dispatching', 'unresolved', 'settled')) AS consumed,
+                        count(*) FILTER (WHERE state IN ('dispatching', 'unresolved', 'settled')
+                            OR (state = 'released' AND diagnostic->'codes'->>0 IN
+                                ('transport_not_sent', 'http_429', 'http_529'))) AS consumed,
+                        ARRAY(SELECT a.diagnostic->'codes'->>0 FROM app.usage_attempts a
+                            WHERE a.workspace_id = s.workspace_id AND a.scope_id = s.id AND a.state = 'released'
+                            AND a.diagnostic->'codes'->>0 IN ('transport_not_sent', 'http_429', 'http_529')
+                            ORDER BY a.created_at, a.id) AS retry_proofs,
                         count(*) FILTER (WHERE state = 'reserved') AS reserved,
                         count(*) FILTER (WHERE count_state <> 'none') AS counts,
                         COALESCE(sum(actual_usd) FILTER (WHERE state = 'settled'), 0) AS settled,
@@ -181,6 +196,7 @@ class AppBackend:
                     count_grants=row["counts"],
                     attempts=row["attempts"], price_revision=reservation.price_revision,
                     overrun=row["overrun"], contract_block=row["contract_block"] is not None,
+                    retry_proofs=tuple(row["retry_proofs"]),
                 )
             active = row["state"] not in runs.TERMINAL_STATES and row["state"] != "waiting_approval"
             result[slot.id] = RunState(ledger, active=active, proposed=row["proposed"])
@@ -230,12 +246,18 @@ def _saw_retrieval_error(tape: Tape) -> bool:
 
 
 def _failure_kind(tape: Tape, ledger: Ledger | None, stop: str, infrastructure_error: bool) -> FailureKind | None:
-    creates = [item for item in tape.records if item.phase == "create"]
+    records = tape.records
+    creates = [item for item in records if item.phase == "create"]
+    if ledger is not None and ledger.retry_proofs:
+        capture = reconcile_dispatches(records, ledger.consumed_calls, ledger.retry_proofs)
+        if not capture.reconciled:
+            return "recorder"
+        records = list(capture.grade_records)
     if (tape.write_failed or any(
         item.request is None or (item.status is None and item.elapsed_ms is None)
         or (item.status is not None and 200 <= item.status < 300 and (not item.complete or item.response is None))
         for item in tape.records
-    ) or (ledger is not None and ledger.consumed_calls > len(creates))):
+    ) or (ledger is not None and not ledger.retry_proofs and ledger.consumed_calls > len(creates))):
         return "recorder"
     if infrastructure_error or _saw_retrieval_error(tape):
         return "infrastructure"
@@ -243,8 +265,10 @@ def _failure_kind(tape: Tape, ledger: Ledger | None, stop: str, infrastructure_e
         (item.status is not None and item.status >= 400)
         or (item.status is None and not item.complete and item.elapsed_ms is not None)
         or object_from(item.response).get("status") in ("failed", "cancelled")
-        for item in tape.records
+        for item in records
     )):
+        return "provider"
+    if ledger is not None and ledger.retry_proofs and capture.provider_failure:
         return "provider"
     if stop not in {"succeeded", "waiting_approval", "investigation.loop_ceiling", *StopReason}:
         return "infrastructure"
@@ -257,7 +281,10 @@ def _result(scenario: Scenario, slot: Slot, digest: str, tape: Tape, state: RunS
     stop = terminal.reason if terminal is not None else "interrupted"
     failure = _failure_kind(tape, ledger, stop, interrupted or (terminal is not None and terminal.retrieval_error))
     # Keep independently captured first-decision evidence even when later accounting or teardown failed.
-    grade = grade_slot(scenario.gold, tape.records if tape.records or failure == "provider" else None, stop=stop)
+    capture = (reconcile_dispatches(tape.records, ledger.consumed_calls, ledger.retry_proofs)
+               if ledger is not None and ledger.retry_proofs else None)
+    records = list(capture.grade_records) if capture is not None else tape.records
+    grade = grade_slot(scenario.gold, records if records or failure == "provider" else None, stop=stop)
     first = first_consequential_call(tape.records)
     decision = tape.records[first.exchange_index].slot_elapsed_ms if first is not None else None
     tape_digest = sha256(b"\n".join(item.model_dump_json().encode() for item in tape.records)).hexdigest()
@@ -267,6 +294,7 @@ def _result(scenario: Scenario, slot: Slot, digest: str, tape: Tape, state: RunS
         else "finalized" if terminal is not None else "interrupted",
         ledger=ledger, grade=grade, stop_reason=stop, failure_kind=failure, decision_ms=decision,
         terminal_ms=terminal.latency_ms if terminal is not None else None, tape_sha256=tape_digest,
+        dispatch_attempts=capture.attempts if capture is not None else (),
     )
 
 

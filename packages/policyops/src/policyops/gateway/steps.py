@@ -40,7 +40,7 @@ from policyops.domain.session import (
     order_belongs,
 )
 from policyops.gateway import observations
-from policyops.gateway.facts import Collected, FactsRefused, collect
+from policyops.gateway.facts import Collected, FactsRefused, clarification_candidates, collect
 from policyops.gateway.ports import (
     GatewayScope,
     HistoryPort,
@@ -163,6 +163,11 @@ class Gateway:
         """The run's session from the durable authentication (`ValueError` if a stored record does not match)."""
         return CustomerSession(binding=self.scope.binding, run=self.scope.run,
                                authentication=self._sessions.load(self.scope.run))
+
+    def clarification_candidates(self, tool: ToolName) -> tuple[str, ...] | None:
+        if self.session().authentication is None:
+            return None
+        return clarification_candidates(self._retail, self.scope, tool)
 
     @observed("gateway.step")
     def step(self, step: AgentStep, *, previous: AgentStep | None, sequence: int) -> StepResult:

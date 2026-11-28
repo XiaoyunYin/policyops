@@ -610,7 +610,7 @@ ENTITY_TABLE = {
     "message_id": "messages", "consent_id": "consents", "approval_id": "decisions",
     "execution_id": "executions", "operation_id": "executions",
 }
-ID_ALIASES = {"customer_message_id": "message_id", "decision_id": "approval_id"}
+ID_ALIASES = {"customer_message_id": "message_id", "decision_id": "approval_id", "clarification_run_id": "run_id"}
 WORKFLOW_EVENT_IDS = {"message_id", "event_id", "execution_id", "operation_id"}
 UNSEEDED_IDS = {
     "evidence_id", "document_version_id", "order_id", "payment_method_id", "from_payment_method_id",

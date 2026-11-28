@@ -16,9 +16,11 @@ from sqlalchemy import Connection, Engine
 
 from policyops.budget.config import Configuration
 from policyops.budget.ledger import Ledger, RunBinding
+from policyops.domain.retail_rules import ORDER_TARGETS
+from policyops.gateway.facts import clarification_candidates
 from policyops.gateway.ports import GatewayScope, PgSessionStore, RetailPort, ScopeMismatch, load_scope
 from policyops.gateway.steps import Gateway, StepResult
-from policyops.gateway.stores import PgTargetEvidence
+from policyops.gateway.stores import PgTargetEvidence, stated_order_ids
 from policyops.orchestration import investigation_prompt as prompt
 from policyops.orchestration.adapters import InvestigationAdapters
 from policyops.orchestration.context import fit
@@ -77,9 +79,10 @@ from policyops.telemetry import annotate, enabled, observed
 from policyops_contracts.clock import Clock, SystemClock
 from policyops_contracts.conversation import AgentLimits, AgentToolCall, PolicyContext, UserMessage
 from policyops_contracts.errors import ErrorCode
-from policyops_contracts.events import InvestigationReason
+from policyops_contracts.events import InvestigationReason, TargetReplyAccepted
+from policyops_contracts.retail import ToolName
 from policyops_contracts.retrieval import RetrievalConfig, RetrievalScope, canonical_sha256
-from policyops_contracts.scalars import CaseScope
+from policyops_contracts.scalars import CaseScope, RunScope
 from policyops_contracts.seeds import CaseCustomerBinding
 from policyops_contracts.stops import StopDetails, StopReason
 
@@ -107,6 +110,8 @@ def graph_digest(profile: InvestigationVersion = InvestigationProfile.BASELINE) 
         del definitions["ToolArgumentIssue"], definitions["ToolName"]
     else:
         fields["profile"] = profile
+    if profile.typed_outcomes:
+        fields["clarification"] = "target-confirmation/v1"
     return canonical_sha256(fields)
 
 
@@ -172,6 +177,25 @@ class InvestigationExecutor:
                     self.graph_sha256, self.prompt_sha256, self.config_sha256):
                 raise runs.Fenced("runtime_binding_changed")
 
+    def _seed_binding(self, connection: Connection, scope: CaseScope) -> CaseCustomerBinding | None:
+        resolved = self.case_binding(connection, scope) if self.case_binding is not None else None
+        return resolved or next((binding for binding in self.bindings if binding.scope == scope), None)
+
+    def candidates(self, run: RunScope, tool: ToolName) -> tuple[str, ...] | None:
+        case = CaseScope(workspace_id=run.workspace_id, case_id=run.case_id)
+        with workspace_transaction(self.engine, run.workspace_id) as connection:
+            seed = self._seed_binding(connection, case)
+        if seed is None:
+            return None
+        try:
+            scope = load_scope(self.engine, workspace_id=run.workspace_id, run_id=run.run_id, binding=seed,
+                               fixture_sha256=self.fixture_sha256)
+            with (nullcontext(self.retail(scope)) if self.retail_session is None else self.retail_session(scope)
+                  ) as retail:
+                return clarification_candidates(retail, scope, tool)
+        except ScopeMismatch:
+            return None
+
     async def _execute(self, context: StepContext) -> Outcome:
         with ExitStack() as owned:
             return await self._investigate(context, owned)
@@ -182,14 +206,9 @@ class InvestigationExecutor:
             run, _, now = runs.check_fence(connection, context.claim_token, self.clock)
             observed_monotonic = time.monotonic()
             case = repo.get_case(connection, context.case_id)
-            seed = (None if self.case_binding is None else self.case_binding(
-                connection, CaseScope(workspace_id=context.workspace_id, case_id=context.case_id)))
-        if case is None or case.customer_user_id is None:
-            return Failed(ErrorCode.UNAVAILABLE, "investigation.case_binding")
-        if seed is None:
-            seed = next((b for b in self.bindings if b.scope.workspace_id == context.workspace_id
-                         and b.scope.case_id == context.case_id), None)
-        if seed is None:
+            seed = self._seed_binding(connection, CaseScope(workspace_id=context.workspace_id,
+                                                            case_id=context.case_id))
+        if case is None or case.customer_user_id is None or seed is None:
             return Failed(ErrorCode.UNAVAILABLE, "investigation.case_binding")
         scope = load_scope(self.engine, workspace_id=context.workspace_id, run_id=context.run_id, binding=seed,
                            fixture_sha256=self.fixture_sha256)
@@ -253,10 +272,28 @@ class InvestigationExecutor:
                 self.max_steps):
             return Failed(ErrorCode.UNAVAILABLE, "investigation.checkpoint_incompatible")
         # Re-read only the saved input identities. Later customer turns are T22's responsibility.
+        selected: tuple[ToolName | None, str] | None = None
         with workspace_transaction(self.engine, context.workspace_id) as connection:
-            if any(repo.message_by_id(connection, seed.scope, identity) is None
-                   for identity in state.input_message_ids):
+            messages = [repo.message_by_id(connection, seed.scope, identity) for identity in state.input_message_ids]
+            if any(message is None for message in messages):
                 return Failed(ErrorCode.UNAVAILABLE, "investigation.input_changed")
+            if self.profile.typed_outcomes:
+                if run.event_retention_floor:
+                    return Failed(ErrorCode.UNAVAILABLE, "investigation.input_changed")
+                reply = runs.latest_event_of_type(connection, run, "investigation.target_reply_accepted")
+                if isinstance(reply, TargetReplyAccepted):
+                    confirmed = next((m for m in messages if m is not None and m.message_id == reply.message_id), None)
+                    if confirmed is None or confirmed.source != "operator_entered_customer":
+                        return Failed(ErrorCode.UNAVAILABLE, "investigation.input_changed")
+                    selected = reply.tool, confirmed.text
+                else:
+                    # A fresh explicit instruction is scoped to its own customer turn.
+                    latest = next((m for m in reversed(messages) if m is not None
+                                   and m.source in {"seeded", "simulated_customer", "operator_entered_customer"}), None)
+                    if latest is not None and latest.source == "operator_entered_customer":
+                        ids = stated_order_ids(((latest.source, latest.sequence, latest.text),))
+                        if len(ids) == 1:
+                            selected = None, next(iter(ids))
         if state.terminal is not None:
             self.fence(context)
             return outcome(state, profile=self.profile)
@@ -291,7 +328,7 @@ class InvestigationExecutor:
                                          CitationRecorder(self.engine, context.workspace_id),
                                          references={r.evidence_id: r for r in state.recorded_evidence},
                                          disclose_lookup_user_id=repaired, observe_write=self.observe_write,
-                                         typed_outcomes=self.profile.typed_outcomes)
+                                         typed_outcomes=self.profile.typed_outcomes, selected_target=selected)
         builder = InvestigationGraph(model, adapters, adapters, self.policy, self.limits, deadline,
                                    lambda: self.fence(context),
                                    lambda: (stop_reason(reason) if (reason := ledger.exhaustion(
@@ -362,6 +399,7 @@ def outcome(state: InvestigationState, *, profile: InvestigationVersion = Invest
     if isinstance(terminal, CompletedTerminal) and state.final_text is not None:
         text = state.final_text
         reason = None
+        clarification_tool = None
         if profile.typed_outcomes:
             if terminal.kind == "abstained":
                 # An abstained checkpoint carries a closed, server-generated code in its final slot.
@@ -369,11 +407,21 @@ def outcome(state: InvestigationState, *, profile: InvestigationVersion = Invest
                     return Failed(ErrorCode.UNAVAILABLE, "investigation.checkpoint_incompatible")
                 reason = InvestigationReason(text)
                 text = ABSTENTION_TEXT[reason]
+                if reason == InvestigationReason.TARGET_CLARIFICATION_REQUIRED:
+                    action = state.next_action
+                    if action is None or action.call is None:
+                        return Failed(ErrorCode.UNAVAILABLE, "investigation.checkpoint_incompatible")
+                    clarification_tool = (
+                        prompt.ClarificationInput.model_validate_json(action.call.arguments_json).tool
+                        if action.call.name == prompt.CLARIFY else ToolName(action.call.name)
+                    )
+                    if clarification_tool not in ORDER_TARGETS:
+                        return Failed(ErrorCode.UNAVAILABLE, "investigation.checkpoint_incompatible")
             elif terminal.kind == "answered" and state.next_action is not None:
                 control = state.next_action.call
                 if control is not None and control.name == prompt.DECLINE:
                     reason = InvestigationReason.CITED_DECLINE
-        return InvestigationCompleted(terminal.message_id, text, reason)
+        return InvestigationCompleted(terminal.message_id, text, reason, clarification_tool)
     if isinstance(terminal, InvestigationStopped):
         return Stopped(terminal.details)
     if isinstance(terminal, InvestigationFailed):
@@ -440,4 +488,5 @@ def build_investigation_spec(*, env: str, engine: Engine, configuration: Configu
     spec_id = f"investigation.{profile}" if profile.tool_contract else "investigation.v2"
     return RuntimeSpec(spec_id, executor.graph_sha256, executor.prompt_sha256, config_sha, executor,
                        lease=lease, run_timeout=timedelta(seconds=configuration.caps.active_seconds),
-                       test_only=env == "test", typed_investigation=profile.typed_outcomes)
+                       test_only=env == "test", typed_investigation=profile.typed_outcomes,
+                       clarification_candidates=executor.candidates if profile.typed_outcomes else None)

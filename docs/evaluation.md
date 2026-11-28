@@ -1801,3 +1801,50 @@ scheduled observation, the digest-bound verdict, redacted transport tapes,
 and ledger reconciliation in the private run directory. The runner stops
 dispatch on unsafe evidence, unreconciled liability, a lost lock or an
 expired schedule. Unstarted slots remain in the denominator.
+
+## Development split for terminal-outcome selection and confirmation
+
+The frozen 128-case development set was sealed before selection on a seeded,
+customer-world-disjoint split. Each half has 64 cases: 12 each from cancellation,
+return, default address and description-resolvable multi-order, and 4 each from
+delivered refusal, missing reason, ambiguous multi-order and handoff. The split
+seed is `policyops-n20-development-split-20261127`. The private manifest binds
+the original visible and gold manifests by SHA-256 and records membership and
+template family. Its SHA-256 is
+`9b43fe437b6d77e4b819856d9f2971b10899b7a5e0d2e2bb02863be80a335610`.
+Half A is for selecting the C1 fix. Half B is for paired confirmation against
+`tool-contract-v1r1`; it comes from the historical development set.
+
+## Registered ambiguity-recovery panel
+
+The panel uses the single customer world allocated to C2 by the sealed
+fresh-case allocation
+`616ecfeb70a2346a51929106199d0e685fc16bc784be63126f572e64f36b2af5`.
+There is one independent case for each reply class: valid, wrong, unresolved,
+stale, cross-case, repeated description and duplicate. The duplicate branch
+replays its own valid reply. The cross-case branch targets a separate case for
+the same customer. Valid and duplicate are the two scheduled resolvable
+branches. All seven slots remain in the report, including unavailable,
+unstarted and indeterminate slots.
+
+The runner records first-turn typed clarification and end-to-end verified
+receipts over both scheduled resolvable branches. Each branch records the
+first attempted target, the gateway or reply guard outcome, the persisted
+proposal count and the receipt outcome. Receipt credit requires the exact
+persisted action, a recorded consent, a separate reviewer approval, a receipt
+that matches the simulator's operation lookup and the expected order state.
+Assent and approval are **scripted**. A wrong persisted proposal or unexpected
+effect stops dispatch.
+
+The registered model is Luna on `tool-contract-v2`. A maximum of nine
+investigations at eight physical attempts each bounds the cost at
+**$0.108864**, including retries and holds. Registration binds the allocation,
+workspace, runtime, policy corpus generation, tokenizer and remaining round
+liability. The serial runner checks the bound before dispatch and the
+application ledger enforces the workspace ceiling. The runtime uses a
+120-second active timer per investigation. The report keeps first-turn and
+follow-up timings separate from staff assent and review.
+
+The preflight and scripted checks run offline. The coordinator runs the
+scripted PostgreSQL gate and the local paid panel with the audited simulator
+and pinned corpus. **Live results and the workbench demonstration are pending.**

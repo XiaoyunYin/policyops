@@ -138,7 +138,20 @@ def test_v2_closed_outcome_after_checkpoint_roundtrip(reason: InvestigationReaso
     model_detail = "<script>model text</script>"
     choice = answer((True, (quote(0, "E1", "Refunds"),))).model_dump(mode="json")
     control = prompt.FINISH
-    if reason is InvestigationReason.MODEL_ABSTAINED:
+    if reason is InvestigationReason.TARGET_CLARIFICATION_REQUIRED:
+        control = prompt.CLARIFY
+        choice = {"reason": "ambiguous_order", "tool": "cancel_pending_order"}
+
+        class TwoCandidates:
+            def clarification_candidates(self, _tool: object) -> tuple[str, ...]:
+                return "#W1234567", "#W7654321"
+
+        adapter.gateway = cast(Any, TwoCandidates())
+        adapter.selected_target = None
+    elif reason is InvestigationReason.INSUFFICIENT_INFORMATION:
+        control = prompt.CLARIFY
+        choice = {"reason": "missing_reason", "tool": "cancel_pending_order"}
+    elif reason is InvestigationReason.MODEL_ABSTAINED:
         choice = ABSTAIN | {"abstention": {"reason": "insufficient_evidence", "detail": model_detail}}
     elif reason is InvestigationReason.RENDERED_ANSWER_INVALID:
         choice["assertions"] = [choice["assertions"][0] | {"text": "x" * 1800}] * 3
@@ -163,6 +176,9 @@ def test_v2_closed_outcome_after_checkpoint_roundtrip(reason: InvestigationReaso
     else:
         assert isinstance(completed, InvestigationCompleted) and completed.reason is reason
         assert (model_detail in completed.text) == (reason is InvestigationReason.CITED_DECLINE)
+        expected_tool = ("cancel_pending_order"
+                         if reason is InvestigationReason.TARGET_CLARIFICATION_REQUIRED else None)
+        assert completed.clarification_tool == expected_tool
 
 
 @pytest.mark.parametrize("name,args,node", [

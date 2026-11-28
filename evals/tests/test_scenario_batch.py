@@ -16,11 +16,21 @@ import pytest
 
 from policyops.persistence.evaluation import EvaluationRepository, StudyLock
 from policyops_evals.scenarios import Refused, study
-from policyops_evals.scenarios.batch import Ledger, Result, RunState, Terminal, preflight, read_result, run_batch
+from policyops_evals.scenarios.batch import (
+    Ledger,
+    Result,
+    RunState,
+    Terminal,
+    _failure_kind,
+    _result,
+    preflight,
+    read_result,
+    run_batch,
+)
 from policyops_evals.scenarios.cases import SCENARIOS, STRATA, Scenario, Stratum
 from policyops_evals.scenarios.cli import add_parser
 from policyops_evals.scenarios.grading import Grade, grade_slot
-from policyops_evals.scenarios.recording import Tape
+from policyops_evals.scenarios.recording import Exchange, Phase, RetryProof, Tape, reconcile_dispatches
 from policyops_evals.scenarios.reporting import gate, markdown, report
 from policyops_evals.scenarios.runtime import Slot, Summary
 from policyops_evals.scenarios.study import assigned_slot
@@ -260,3 +270,37 @@ def test_cli_refuses_heldout_unpaid_or_test_before_touching_files(split: str, al
     args = parser.parse_args(flags + (["--allow-paid"] if allow else []))
     assert args.handler(args) == 1
     assert error in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("proof,failed_status", [("http_429", 429), ("http_529", 529), ("transport_not_sent", None)])
+def test_unbilled_dispatch_reconciles_and_recovers_terminal_slot(proof: RetryProof, failed_status: int | None) -> None:
+    tape = Tape()
+
+    def record(attempt: int, phase: Phase, status: int) -> None:
+        tape.save(Exchange(index=len(tape.records), attempt=attempt, phase=phase, request="{}", request_sha256=None,
+                           response="{}", status=status, complete=True, elapsed_ms=5))
+
+    record(0, "count", 200)
+    if failed_status is not None:
+        record(0, "create", failed_status)
+    record(1, "count", 200)
+    record(1, "create", 200)
+    # A valid count can be followed by an ordinary pre-dispatch release.
+    record(2, "count", 200)
+    ledger = Ledger(consumed_calls=2, attempts=3, retry_proofs=(proof,))
+    outcome = _result(make_case("one"), Slot(uuid4(), uuid4()), DIGEST, tape, RunState(ledger),
+                      Terminal("succeeded", 42), interrupted=False)
+    assert outcome.status == "finalized" and outcome.failure_kind is None and outcome.stop_reason == "succeeded"
+    assert [attempt.outcome for attempt in outcome.dispatch_attempts] == [proof, "response"]
+    assert not reconcile_dispatches(tape.records, 3, ledger.retry_proofs).reconciled
+    assert _failure_kind(tape, Ledger(consumed_calls=3, retry_proofs=(proof,)), "succeeded", False) == "recorder"
+
+
+def test_last_rejected_physical_attempt_still_classifies_provider_failure() -> None:
+    tape = Tape()
+    schedule: tuple[tuple[Phase, int], ...] = (("count", 200), ("create", 429), ("count", 200), ("create", 529))
+    for index, (phase, status) in enumerate(schedule):
+        tape.save(Exchange(index=index, attempt=index // 2, phase=phase, request="{}", request_sha256=None,
+                           response="{}", status=status, complete=True, elapsed_ms=5))
+    ledger = Ledger(consumed_calls=2, retry_proofs=("http_429", "http_529"))
+    assert _failure_kind(tape, ledger, "investigation.provider_error", False) == "provider"

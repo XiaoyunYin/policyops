@@ -1,16 +1,22 @@
 """Versioned investigation instructions and the read-only final-answer control tool."""
 
 import json
+from typing import Literal
 
+from pydantic import model_validator
+
+from policyops.domain.retail_rules import ORDER_TARGETS
 from policyops.orchestration.mechanics import NOTICE_TEXT, provider_messages
 from policyops.orchestration.minimal import POLICY_HEADING, prompt_text, retail_tools
 from policyops.orchestration.profile import InvestigationProfile, InvestigationVersion
 from policyops.providers.bounds import preflight_fields
 from policyops.providers.tool_diagnostics import NOTICE_TABLE
+from policyops_contracts.base import WireModel
 from policyops_contracts.conversation import AgentLimits, Entry, PolicyContext, ToolCatalog, ToolDescriptor
 from policyops_contracts.digest import sha256_hex
 from policyops_contracts.grounding import GroundedAnswer
 from policyops_contracts.model import ModelRequest, ToolSpec
+from policyops_contracts.retail import ToolName
 
 
 VERSION = "policyops.investigation-prompt/v2"
@@ -53,7 +59,35 @@ PROMPT_V4 = PROMPT_V3_R1.replace(
 DECLINE_TOOL = ToolDescriptor(name=DECLINE, read_only=True,
     description="Decline a request based on cited policy. Set outcome to answer and supply cited assertions.",
     parameters_schema_json=FINISH_TOOL.parameters_schema_json)
-_CATALOG_V4 = ToolCatalog(mode="retail", tools=(*_CATALOG_V3.tools, DECLINE_TOOL), knowledge_tool=True)
+CLARIFY = "finish_clarification"
+
+
+class ClarificationInput(WireModel):
+    reason: Literal["ambiguous_order", "missing_reason"]
+    tool: ToolName
+
+    @model_validator(mode="after")
+    def supported(self) -> "ClarificationInput":
+        if self.tool not in ORDER_TARGETS or (
+            self.reason == "missing_reason" and self.tool != ToolName.CANCEL_PENDING_ORDER
+        ):
+            raise ValueError("unsupported clarification")
+        return self
+
+
+CLARIFY_TOOL = ToolDescriptor(name=CLARIFY, read_only=True,
+    description="Ask for the order ID when eligible orders are ambiguous, or for a missing cancellation reason.",
+    parameters_schema_json=json.dumps(ClarificationInput.model_json_schema(), sort_keys=True))
+_CATALOG_V4 = ToolCatalog(mode="retail", tools=(*_CATALOG_V3.tools, DECLINE_TOOL, CLARIFY_TOOL), knowledge_tool=True)
+PROMPT_V4 = PROMPT_V4.replace(
+    "If none or several match, do not write; use finish_answer to abstain with reason insufficient_evidence.",
+    "If several eligible orders remain and the ID is unclear, call finish_clarification with ambiguous_order "
+    "and the intended order tool. If none match, abstain.",
+) + (
+    "\n- If a cancellation reason is missing, use finish_clarification with missing_reason and "
+    "cancel_pending_order. Never invent a reason. An order ID entered as a clarification reply selects the "
+    "order for the earlier request. Use that order and do not treat the reply as consent."
+)
 
 
 def catalog(profile: InvestigationVersion = InvestigationProfile.BASELINE) -> ToolCatalog:
@@ -77,7 +111,7 @@ def digest(profile: InvestigationVersion = InvestigationProfile.BASELINE) -> str
         fields.update(version=VERSION_V3, prompt=instructions(profile), profile=profile,
                       argument_notices=sorted((*key, text) for key, text in NOTICE_TABLE.items()))
     if profile.typed_outcomes:
-        fields["version"] = "policyops.investigation-prompt/v4"
+        fields["version"] = "policyops.investigation-prompt/v4-clarification"
     return sha256_hex(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode())
 
 

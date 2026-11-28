@@ -7,7 +7,10 @@ import httpx2
 import pytest
 
 from policyops.orchestration.profile import InvestigationProfile
+from policyops.persistence import runs
+from policyops.persistence.database import workspace_transaction
 from policyops_evals.scenarios.arms import C4_ARMS, C4_PROFILE
+from policyops_evals.scenarios.batch import AppBackend, Terminal, _result
 from policyops_evals.scenarios.cases import Scenario, Stratum
 from policyops_evals.scenarios.grading import grade_slot
 from policyops_evals.scenarios.grading_v2 import normalize
@@ -116,4 +119,43 @@ def test_historical_profile_still_refuses_accompanying_text(
     summary = runtime.run_scripted(dev_cases["cancel"], slot, Tape(), _responses_script(runtime, slot, mix_all=True),
                                    profile=InvestigationProfile.TOOL_CONTRACT_V1R1)
     assert summary.stop_reason == "invalid_cap" and runtime.presented_actions(slot) == ()
+    no_authority_or_execution(world)
+
+
+@pytest.mark.parametrize("status", [429, 529])
+def test_v2_batch_reconciles_released_dispatch_against_the_tape(
+    status: int, dev_cases: dict[Stratum, Scenario], profile: tuple[Profile, World],
+) -> None:
+    runtime, world = profile
+    case = dev_cases["cancel"]
+    slot, tape = Slot(world.ws, uuid4()), Tape()
+    respond = _responses_script(runtime, slot)
+    injected = False
+
+    def reject_first(request: httpx2.Request) -> httpx2.Response:
+        nonlocal injected
+        if not injected and phase_of(request) == "create":
+            injected = True
+            return httpx2.Response(status, headers={"retry-after": "0"}, json={"error": {"message": "scripted"}})
+        return respond(request)
+
+    summary = _run_v2(runtime, case, slot, tape, reject_first, C4_ARMS[0])
+    assert summary.stop_reason == "waiting_approval"
+    with workspace_transaction(runtime.app, slot.workspace) as connection:
+        run = runs.get_run(connection, slot.run)
+        assert run is not None
+
+    def offline(*_: object) -> Summary:
+        raise AssertionError("this test already ran its scripted investigation")
+
+    backend = AppBackend(runtime.app, slot.workspace, run.graph_sha256, run.prompt_sha256, offline)
+    account = backend.accounts([slot])[slot.id]
+    assert account.ledger is not None
+    assert account.ledger.consumed_calls == summary.calls
+    assert account.ledger.retry_proofs == (f"http_{status}",)
+    result = _result(case, slot, "a" * 64, tape, account,
+                     Terminal(summary.stop_reason, summary.latency_ms), interrupted=False)
+    assert result.failure_kind is None and result.grade.primary is True
+    assert sum(attempt.outcome == f"http_{status}" for attempt in result.dispatch_attempts) == 1
+    assert runtime.presented_actions(slot) == (case.gold.action,)
     no_authority_or_execution(world)

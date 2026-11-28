@@ -33,11 +33,13 @@ import {
   createCase,
   cancelRun,
   expectedContextOf,
+  postClarificationReply,
   postMessage,
   sameContext,
   startRun,
   toApiError,
   type CaseView,
+  type ClarificationReply,
   type ExpectedContext,
   type MessagePosted,
   type RunView,
@@ -48,7 +50,7 @@ import type { Scope, SessionState } from "../session/controller";
 
 export const MAX_WRITES = 8;
 
-export type WriteKind = "createCase" | "postMessage" | "startRun" | "cancelRun" | "decision";
+export type WriteKind = "createCase" | "postMessage" | "startRun" | "cancelRun" | "clarificationReply" | "decision";
 export type WritePhase = "inFlight" | "unknown" | "applied" | "notApplied";
 
 export interface MessageDraft {
@@ -60,7 +62,7 @@ export type WriteResult =
   | { readonly kind: "decision"; readonly value: Decision }
   | { readonly kind: "createCase"; readonly value: CaseView }
   | { readonly kind: "postMessage"; readonly value: MessagePosted }
-  | { readonly kind: "startRun" | "cancelRun"; readonly value: RunView };
+  | { readonly kind: "startRun" | "cancelRun" | "clarificationReply"; readonly value: RunView };
 
 export interface WriteEntry {
   readonly id: number;
@@ -72,6 +74,7 @@ export interface WriteEntry {
   readonly caseId: string | null;
   readonly runId?: string | null;
   readonly decision?: { readonly proposalId: string; readonly payload: DecisionPayload; readonly consentId: string } | null;
+  readonly clarification?: ClarificationReply | null;
   readonly proposalId?: string | null;
   readonly proposalVersion?: number | null;
   readonly ifMatch: number | null;
@@ -102,7 +105,8 @@ interface WriteBase {
 }
 export type WriteSpec = WriteBase & (
   | { readonly kind: "decision"; readonly decision: { readonly proposalId: string; readonly payload: DecisionPayload; readonly consentId: string } }
-  | { readonly kind: Exclude<WriteKind, "decision">; readonly decision?: never }
+  | { readonly kind: "clarificationReply"; readonly clarification: ClarificationReply; readonly decision?: never }
+  | { readonly kind: Exclude<WriteKind, "decision" | "clarificationReply">; readonly decision?: never }
 );
 
 /** What the ledger needs from the session: its scope and state, and where to report refusals. */
@@ -131,7 +135,7 @@ export function failedAttemptOutcome(kind: WriteKind, uncertain: boolean, error:
   if (error.kind !== "http" || error.status === null) {
     return "unknown"; // no answer, or an answer that could not be read: it may have applied
   }
-  if ((kind === "postMessage" || kind === "startRun") && error.staleVersion) {
+  if ((kind === "postMessage" || kind === "startRun" || kind === "clarificationReply") && error.staleVersion) {
     return "notApplied";
   }
   if (uncertain) {
@@ -223,6 +227,7 @@ export class WriteLedger {
     const entry: WriteEntry = {
       id: this.nextId, key: newKey(), kind: spec.kind, context, generation: state.generation, caseId: spec.caseId,
       runId: spec.runId ?? null, decision, proposalId: decision?.proposalId ?? null,
+      clarification: spec.kind === "clarificationReply" ? Object.freeze({ ...spec.clarification }) : null,
       proposalVersion: decision?.payload.proposal_version ?? null,
       ifMatch: spec.ifMatch, payload: spec.kind === "postMessage" ? spec.payload : null, phase: "inFlight",
       uncertain: false, attempts: 1, result: null, failure: null, replayed: false,
@@ -239,7 +244,8 @@ export class WriteLedger {
     const scope = this.session.scope();
     return entry.phase === "unknown" && sameContext(entry.context, scope.context)
       && (entry.kind !== "postMessage" || entry.payload !== null)
-      && (entry.kind !== "decision" || entry.decision != null);
+      && (entry.kind !== "decision" || entry.decision != null)
+      && (entry.kind !== "clarificationReply" || entry.clarification != null);
   }
 
   /** Explicitly send the identical request again (same key, body and If-Match). It may apply the operation now. */
@@ -329,6 +335,10 @@ export class WriteLedger {
     if (caseId === null || ifMatch === null) {
       return Promise.reject(new ApiError("malformed"));
     }
+    if (entry.kind === "clarificationReply" && entry.runId != null && entry.clarification != null) {
+      return postClarificationReply(caseId, entry.runId, entry.clarification, key, ifMatch, options).then((written) => ({
+        result: { kind: "clarificationReply", value: written.value }, replayed: written.replayed }));
+    }
     if (entry.kind === "startRun") {
       return startRun(caseId, key, ifMatch, options).then((written) => ({
         result: { kind: "startRun", value: written.value }, replayed: written.replayed }));
@@ -353,13 +363,14 @@ export class WriteLedger {
     let next: WriteEntry;
     if ("result" in outcome) {
       next = { ...entry, phase: "applied", replayed: outcome.replayed, result: current ? outcome.result : null, failure: null,
-               payload: null, decision: null };
+               payload: null, decision: null, clarification: null };
     } else {
       const phase = failedAttemptOutcome(entry.kind, entry.uncertain, outcome.error);
       next = { ...entry, phase, uncertain: entry.uncertain || phase === "unknown", result: null,
                failure: current ? outcome.error : null,
                payload: current && phase === "unknown" ? entry.payload : null,
-               decision: current && phase === "unknown" ? entry.decision ?? null : null };
+               decision: current && phase === "unknown" ? entry.decision ?? null : null,
+               clarification: current && phase === "unknown" ? entry.clarification ?? null : null };
     }
     this.replace(next);
     if (!current) {
@@ -383,10 +394,11 @@ export class WriteLedger {
     const entries = this.entries.map((entry) => {
       const keep = state.status === "ready" && state.generation === entry.generation
         && sameContext(entry.context, visible);
-      if (keep || (entry.payload === null && entry.decision == null && entry.result === null && entry.failure === null)) {
+      if (keep || (entry.payload === null && entry.decision == null && entry.clarification == null
+          && entry.result === null && entry.failure === null)) {
         return entry;
       }
-      return { ...entry, payload: null, decision: null, result: null, failure: null };
+      return { ...entry, payload: null, decision: null, clarification: null, result: null, failure: null };
     });
     if (entries.some((entry, index) => entry !== this.entries[index])) {
       this.entries = entries;

@@ -1659,3 +1659,34 @@ for now. Offline tests establish the adapter contract.
 | Case to internal note | A receipt-backed outcome commits its note intent alongside the outcome message. A separate leased worker pass checks for an existing article and writes a pre-send checkpoint. Ambiguous sends use lookup only. |
 
 The [integration guide](integration.md) describes the wire fields, local overlay, fault cases and verification.
+
+## Order clarification and follow-up
+
+The `tool-contract-v2` workbench ends an investigation with a typed order
+clarification when the gateway refuses an ambiguous target. It also accepts
+a validated `finish_clarification` control call. For an ambiguous order,
+the control requires an authenticated customer and multiple status-eligible
+orders in one coherent view of the bound retail case. A missing cancellation
+reason has its own `insufficient_information` outcome. Cancellation still
+requires a supported reason before a proposal can be prepared.
+
+The checkpoint uses its existing terminal and action fields. The worker
+records the reason and the requested tool in the durable run events. The
+staff-only case/run endpoint obtains candidate IDs on demand from bounded,
+version-consistent gateway reads. The response binds the workspace, case,
+run, case version, tool and sorted candidate IDs in a digest. Candidate IDs
+are never carried in run events.
+
+A staff reply records one exact ID from the active candidate set. The write
+rechecks membership and case version under the case lock. It records the reply
+and queues a fresh investigation in the same transaction. A retry with the
+same request key replays the original queued run. The same clarification
+cannot start another investigation after it has been consumed. A new customer
+turn with a different explicit order ID gets its own investigation and
+gateway validation.
+
+The follow-up pins the allowed tool and target to the accepted reply. Proposal
+creation rechecks that binding in its fenced transaction. A new presentation
+is followed by fresh customer consent and a separate reviewer decision before
+execution can acquire authority. The stored execution receipt and the
+simulator's independent operation lookup establish the resulting effect.

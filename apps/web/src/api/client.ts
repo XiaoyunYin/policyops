@@ -626,6 +626,19 @@ export async function startRun(caseId: string, idempotencyKey: string, ifMatch: 
   return written(result, 202, (value) => runView(value, caseId), (value) => value.version);
 }
 
+export type ClarificationReply = Schemas["ClarificationReplyIn"];
+
+export async function postClarificationReply(caseId: string, runId: string, body: ClarificationReply,
+  idempotencyKey: string, ifMatch: number, options: BoundRequestOptions): Promise<Written<RunView>> {
+  if (!caseIdOk(runId)) return malformed();
+  const path = casePath(caseId, "/runs/" + runId + "/clarification");
+  const result = await exchangeWith("POST", path, body, options, options.context, writeHeaders(idempotencyKey, ifMatch));
+  return written(result, 202, (value) => {
+    const run = runView(value, caseId);
+    return run.run_id !== runId && run.case_version > ifMatch ? run : malformed();
+  }, (value) => value.version);
+}
+
 /** Shared bounded JSON transport for workspace reads. Resource decoders validate the returned bytes. */
 export async function getBoundJson(path: string, options: BoundRequestOptions): Promise<unknown> {
   return parseJson(await send("GET", path, undefined, options, options.context));

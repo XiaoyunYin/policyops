@@ -62,7 +62,29 @@ def test_v2_scripted_outcomes(reason: InvestigationReason, dev_cases: dict[Strat
 
         monkeypatch.setattr(InvestigationAdapters, "finalize", finalize_with_recording_refusal)
 
+    stratum: Stratum = "delivered_refusal"
+    if reason is InvestigationReason.TARGET_CLARIFICATION_REQUIRED:
+        stratum = "multi_ambiguous"
+    elif reason is InvestigationReason.INSUFFICIENT_INFORMATION:
+        stratum = "missing_reason"
+    scenario = dev_cases[stratum]
+
     def reply(request: httpx2.Request, index: int) -> Reply:
+        if reason in {InvestigationReason.TARGET_CLARIFICATION_REQUIRED, InvestigationReason.INSUFFICIENT_INFORMATION}:
+            eligible = ([r.order_id for r in scenario.gold.order_reads if r.status == "pending"]
+                        if stratum == "multi_ambiguous" else [])
+            ordered = [
+                ("find_user_id_by_email", {"email": scenario.visible.lookup_email}),
+                ("get_user_details", {"user_id": scenario.world.customer_id}),
+                *(("get_order_details", {"order_id": order}) for order in eligible),
+                (prompt.CLARIFY, {
+                    "tool": "cancel_pending_order",
+                    "reason": "ambiguous_order" if stratum == "multi_ambiguous" else "missing_reason",
+                }),
+            ]
+            name, arguments = ordered[index - 1]
+            return {"type": "function_call", "name": name, "call_id": f"call_{index}",
+                    "arguments": json.dumps(arguments)}
         step = oracle(request, index)
         if not isinstance(step, dict) or step.get("name") != prompt.FINISH:
             return step
@@ -81,7 +103,7 @@ def test_v2_scripted_outcomes(reason: InvestigationReason, dev_cases: dict[Strat
         # quote with omitted offsets, which reaches citation verification and emits citation_recording_failed.
         return step | {"arguments": json.dumps(answer)}
 
-    summary, latency = run_scripted(runtime, dev_cases["delivered_refusal"], slot, tape,
+    summary, latency = run_scripted(runtime, scenario, slot, tape,
                                     Script(runtime.tokenizer, reply, prefix=slot.id.hex),
                                     selected=InvestigationProfileV2.TOOL_CONTRACT_V2)
     assert summary.calls > 0 and len(tape.records) == 2 * summary.calls

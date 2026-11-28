@@ -15,7 +15,7 @@ which belongs to the worker.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 import re
@@ -27,6 +27,8 @@ from policyops.persistence.runs import ClaimToken
 from policyops_contracts.conversation import AgentMessage
 from policyops_contracts.errors import ErrorCode
 from policyops_contracts.events import EventPayload, InvestigationReason
+from policyops_contracts.retail import ToolName
+from policyops_contracts.scalars import RunScope
 from policyops_contracts.stops import StopDetails, StopReason
 
 
@@ -84,6 +86,7 @@ class InvestigationCompleted:
     message_id: UUID
     text: str
     reason: InvestigationReason | None = None
+    clarification_tool: ToolName | None = None
 
     def __post_init__(self) -> None:
         AgentMessage(text=self.text)
@@ -154,6 +157,7 @@ class RuntimeSpec:
     run_timeout: timedelta = timedelta(minutes=15)
     test_only: bool = False
     typed_investigation: bool = False
+    clarification_candidates: Callable[[RunScope, ToolName], tuple[str, ...] | None] | None = None
 
     def __post_init__(self) -> None:
         if not SLUG.fullmatch(self.spec_id):

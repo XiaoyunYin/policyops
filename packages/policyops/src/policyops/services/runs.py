@@ -26,19 +26,31 @@ from sqlalchemy import Connection, Engine
 
 from policyops.auth.service import AuthError, Authorized
 from policyops.domain.roles import Action
+from policyops.gateway.stores import ORDER_TOKEN
 from policyops.persistence import idempotency as idem
 from policyops.persistence import repositories as repo
 from policyops.persistence import runs as store
 from policyops.persistence.database import workspace_transaction
 from policyops.runtime.clock import LeaseClock
-from policyops.runtime.spec import RuntimeCatalog
+from policyops.runtime.spec import RuntimeCatalog, RuntimeSpec
 from policyops.services.writes import WriteResult, audit, idempotent_write, not_found, recheck
 from policyops_contracts.base import WireModel
 from policyops_contracts.clock import Clock
 from policyops_contracts.digest import text_sha256
 from policyops_contracts.errors import ErrorCode
-from policyops_contracts.events import RunStateChanged
-from policyops_contracts.scalars import PositiveVersion, Sha256Hex, UtcDatetime
+from policyops_contracts.events import MessagePosted, RunStateChanged, TargetClarificationRequested, TargetReplyAccepted
+from policyops_contracts.retail import ToolName
+from policyops_contracts.retrieval import canonical_sha256
+from policyops_contracts.scalars import CaseScope, PositiveVersion, Sha256Hex, UtcDatetime
+
+
+class ClarificationView(WireModel):
+    case_id: UUID
+    run_id: UUID
+    case_version: PositiveVersion
+    tool: ToolName
+    candidate_order_ids: tuple[str, ...]
+    candidates_sha256: Sha256Hex
 
 
 class RunView(WireModel):
@@ -115,6 +127,42 @@ class RunService:
             return EventSnapshot(events=events, highwater=run.event_highwater, floor=run.event_retention_floor,
                                  terminal=run.terminal)
 
+    def _active_clarification(self, connection: Connection, case_id: UUID
+                              ) -> tuple[store.Run, TargetClarificationRequested] | None:
+        latest = store.latest_workbench_run(connection, case_id)
+        if latest is None or latest.state != "succeeded":
+            return None
+        outcome = store.latest_event_of_type(connection, latest, "investigation.target_clarification")
+        return (latest, outcome) if isinstance(outcome, TargetClarificationRequested) else None
+
+    def clarification(self, authorized: Authorized, case_id: UUID, run_id: UUID) -> ClarificationView | None:
+        def read() -> tuple[int, store.Run, ToolName] | None:
+            with workspace_transaction(self.app_engine, authorized.workspace_id) as connection:
+                recheck(connection, authorized, Action.ENTER_CUSTOMER_TURN)
+                case = repo.get_case(connection, case_id)
+                run = store.get_run(connection, run_id)
+                if case is None or run is None or run.case_id != case_id:
+                    raise not_found("run")
+                active = self._active_clarification(connection, case_id)
+                if active is None or active[0].id != run_id:
+                    return None
+                return case.version, run, active[1].tool
+
+        binding = read()
+        if binding is None:
+            return None
+        version, run, tool = binding
+        spec = self.catalog.for_run(run.graph_sha256, run.prompt_sha256, run.config_sha256)
+        candidates = None if spec is None or spec.clarification_candidates is None else (
+            spec.clarification_candidates(run.scope, tool))
+        if candidates is None or read() != binding:
+            return None
+        return ClarificationView(case_id=case_id, run_id=run_id, case_version=version, tool=tool,
+                                 candidate_order_ids=candidates, candidates_sha256=canonical_sha256({
+                                     "workspace": str(run.workspace_id), "case": str(case_id), "run": str(run_id),
+                                     "version": version, "tool": tool, "orders": candidates,
+                                 }))
+
     # -- writes -----------------------------------------------------------------------------------------------
 
     def start(self, authorized: Authorized, *, key: str, case_id: UUID, expected_version: int) -> WriteResult:
@@ -132,30 +180,91 @@ class RunService:
                                 "api.stale_version")
             if store.active_workbench_run(connection, case_id) is not None:
                 raise run_active()
-            now = self.clock.now(connection)
-            try:
-                run = store.create_run(
-                    connection, run_id=self.run_id_factory(), workspace_id=authorized.workspace_id, case_id=case_id,
-                    case_version=case.version, graph_sha256=spec.graph_sha256, prompt_sha256=spec.prompt_sha256,
-                    config_sha256=spec.config_sha256, initiated_by=authorized.session.principal_id,
-                    deadline_at=now + spec.run_timeout, now=now)
-            except store.ActiveRunExists:
-                raise run_active() from None
-            store.append_event(connection, run, RunStateChanged(previous=None, current="queued"), now)
-            store.create_execute_job(connection, run, max_attempts=spec.max_attempts, now=now)
-            audit(connection, authorized, action="run.started", target_type="run", target_id=run.id, before=None,
-                  after=text_sha256(spec.config_sha256), occurred_at=now)
-            created = store.get_run(connection, run.id)
-            if created is None:
-                raise RuntimeError("the run vanished inside its own transaction")
-            return WriteResult(202, run_view(created).model_dump(mode="json"), etag(created.version), case_id, None,
-                               replayed=False, run_id=created.id)
-
+            if spec.typed_investigation and self._active_clarification(connection, case_id) is not None:
+                raise AuthError(409, ErrorCode.CONFLICT, "Record a reply on the active clarification.",
+                                "api.clarification_active")
+            return self._queue(connection, authorized, spec, case_id, case.version)
         return idempotent_write(
             self.app_engine, authorized, key=key, intent=idem.StartRunIntent(
                 case_id=case_id, expected_version=expected_version, mode="workbench"),
             action=Action.START_RUN, visible=lambda c: repo.get_case(c, case_id) is not None, missing="case",
             mutate=mutate, now=self._ledger_now)
+
+    def reply(self, authorized: Authorized, *, key: str, case_id: UUID, expected_version: int,
+              clarification_run_id: UUID, candidates_sha256: str, reply: str) -> WriteResult:
+        # Read fresh retail facts outside the case lock. The write rechecks the case version,
+        # current clarification, and actor under that lock before using this snapshot.
+        snapshot = self.clarification(authorized, case_id, clarification_run_id)
+
+        def mutate(connection: Connection) -> WriteResult:
+            case = repo.lock_case(connection, case_id)
+            if case is None:
+                raise not_found()
+            recheck(connection, authorized, Action.START_RUN)
+            recheck(connection, authorized, Action.ENTER_CUSTOMER_TURN)
+            if case.version != expected_version:
+                raise AuthError(409, ErrorCode.STALE_VERSION, "The case changed; reload it and retry.",
+                                "api.stale_version")
+            active = self._active_clarification(connection, case_id)
+            if (active is None or active[0].id != clarification_run_id or snapshot is None
+                    or snapshot.case_version != case.version or snapshot.candidates_sha256 != candidates_sha256):
+                raise AuthError(409, ErrorCode.CONFLICT, "The clarification or candidate orders changed.",
+                                "api.clarification_stale")
+            source, outcome = active
+            spec = self.catalog.for_run(source.graph_sha256, source.prompt_sha256, source.config_sha256)
+            if spec is None or not spec.typed_investigation or self.catalog.start_spec != spec:
+                raise AuthError(409, ErrorCode.CONFLICT, "The clarification runtime changed.",
+                                "api.clarification_stale")
+            match = ORDER_TOKEN.fullmatch(reply.strip())
+            if match is None or (order_id := f"#{match[1]}") not in snapshot.candidate_order_ids:
+                raise AuthError(422, ErrorCode.INVALID_INPUT, "Enter one eligible order ID from the clarification.",
+                                "api.clarification_reply_invalid")
+            now = self.clock.now(connection)
+            message = repo.append_message(connection, message_id=uuid4(),
+                scope=CaseScope(workspace_id=authorized.workspace_id, case_id=case_id),
+                source="operator_entered_customer", entered_by=authorized.session.principal_id,
+                text_value=order_id, created_at=now)
+            updated = repo.bump_case_version(connection, case_id, now)
+            result = self._queue(connection, authorized, spec, case_id, updated.version,
+                                 reply=TargetReplyAccepted(clarification_run_id=clarification_run_id,
+                                                           message_id=message.message_id, tool=outcome.tool),
+                                 posted=MessagePosted(message_id=message.message_id, message_sequence=message.sequence,
+                                                      source=message.source))
+            audit(connection, authorized, action="case.message_posted", target_type="case_message",
+                  target_id=message.message_id, before=None, after=message.text_sha256, occurred_at=now)
+            return result
+
+        return idempotent_write(
+            self.app_engine, authorized, key=key, intent=idem.ClarificationReplyIntent(
+                case_id=case_id, expected_version=expected_version, clarification_run_id=clarification_run_id,
+                candidates_sha256=candidates_sha256, reply=reply),
+            action=Action.START_RUN, visible=lambda c: repo.get_case(c, case_id) is not None, missing="case",
+            mutate=mutate, now=self._ledger_now)
+
+    def _queue(self, connection: Connection, authorized: Authorized, spec: RuntimeSpec, case_id: UUID,
+               case_version: int, *, reply: TargetReplyAccepted | None = None,
+               posted: MessagePosted | None = None) -> WriteResult:
+        now = self.clock.now(connection)
+        try:
+            run = store.create_run(
+                connection, run_id=self.run_id_factory(), workspace_id=authorized.workspace_id, case_id=case_id,
+                case_version=case_version, graph_sha256=spec.graph_sha256, prompt_sha256=spec.prompt_sha256,
+                config_sha256=spec.config_sha256, initiated_by=authorized.session.principal_id,
+                deadline_at=now + spec.run_timeout, now=now)
+        except store.ActiveRunExists:
+            raise run_active() from None
+        store.append_event(connection, run, RunStateChanged(previous=None, current="queued"), now)
+        if posted is not None and reply is not None:
+            store.append_event(connection, run, posted, now)
+            store.append_event(connection, run, reply, now)
+        store.create_execute_job(connection, run, max_attempts=spec.max_attempts, now=now)
+        audit(connection, authorized, action="run.started", target_type="run", target_id=run.id, before=None,
+              after=text_sha256(spec.config_sha256), occurred_at=now)
+        created = store.get_run(connection, run.id)
+        if created is None:
+            raise RuntimeError("the run vanished inside its own transaction")
+        return WriteResult(202, run_view(created).model_dump(mode="json"), etag(created.version), case_id,
+                           None, replayed=False, run_id=created.id)
 
     def cancel(self, authorized: Authorized, *, key: str, run_id: UUID) -> WriteResult:
         def mutate(connection: Connection) -> WriteResult:

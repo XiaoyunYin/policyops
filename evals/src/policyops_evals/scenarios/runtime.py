@@ -34,7 +34,7 @@ from policyops.providers.contract import Provider
 from policyops.providers.tokenizer import Tokenizer
 from policyops.retrieval.parse import CHUNK_CONFIG
 from policyops.runtime.clock import DatabaseLeaseClock, LeaseClock
-from policyops.runtime.investigation import InvestigationExecutor, build_investigation_spec
+from policyops.runtime.investigation import CaseBindingResolver, InvestigationExecutor, build_investigation_spec
 from policyops.runtime.spec import RuntimeCatalog, RuntimeSpec
 from policyops.runtime.worker import Worker
 from policyops.services.runs import RunService
@@ -56,7 +56,7 @@ from policyops_evals.scenarios import in_test_context
 from policyops_evals.scenarios.cases import Scenario
 from policyops_evals.scenarios.grading import grade
 from policyops_evals.scenarios.grading_v2 import normalize
-from policyops_evals.scenarios.recording import Recorder, Redactor, Tape, Wire
+from policyops_evals.scenarios.recording import Recorder, Redactor, RetryProof, Tape, Wire, reconcile_dispatches
 
 
 MODEL_CALLS = 8
@@ -93,7 +93,8 @@ def scenario_spec(*, env: str, engine: Engine, policy: PolicyContext, tokenizer:
                   wall_clock: Clock | None = None,
                   profile: InvestigationVersion = InvestigationProfile.BASELINE,
                   cache_mode: str = "none", agent_model: AgentModel = "gpt-6-luna",
-                  workspace_max_usd: Decimal | None = None) -> RuntimeSpec:
+                  workspace_max_usd: Decimal | None = None,
+                  case_binding: CaseBindingResolver | None = None) -> RuntimeSpec:
     if agent_model != "gpt-6-luna" and not profile.typed_outcomes:
         raise ValueError("the second scenario model requires tool-contract-v2")
     return build_investigation_spec(
@@ -101,7 +102,7 @@ def scenario_spec(*, env: str, engine: Engine, policy: PolicyContext, tokenizer:
         retrieval_scope=SCOPE, retrieval_config=RETRIEVAL, limits=LIMITS, max_steps=MAX_STEPS,
         bindings=bindings, fixture_sha256=FIXTURE_SHA256, retail=retail,
         providers=providers, tokenizer=tokenizer, clock=clock, wall_clock=wall_clock, profile=profile,
-        workspace_max_usd=workspace_max_usd,
+        workspace_max_usd=workspace_max_usd, case_binding=case_binding,
     )
 
 
@@ -180,6 +181,18 @@ class Usage:
     blocked: bool = False
 
 
+def retry_proofs(engine: Engine, slot: Slot) -> tuple[RetryProof, ...]:
+    with workspace_transaction(engine, slot.workspace) as connection:
+        proofs = connection.execute(text("""
+            SELECT a.diagnostic->'codes'->>0
+            FROM app.usage_attempts a JOIN app.budget_scopes s
+              ON a.workspace_id = s.workspace_id AND a.scope_id = s.id
+            WHERE s.run_id = :run AND a.state = 'released'
+              AND a.diagnostic->'codes'->>0 IN ('transport_not_sent', 'http_429', 'http_529')
+        """), {"run": slot.run}).scalars()
+        return tuple(proofs)
+
+
 def usage(engine: Engine, slot: Slot) -> Usage:
     with workspace_transaction(engine, slot.workspace) as connection:
         row = connection.execute(text(
@@ -255,7 +268,7 @@ class Profile:
         return generation
 
     def run_scripted(self, scenario: Scenario, slot: Slot, tape: Tape, handler: Handler, *,
-                     profile: InvestigationProfile = InvestigationProfile.BASELINE,
+                     profile: InvestigationVersion = InvestigationProfile.BASELINE,
                      bind_spec: Callable[[RuntimeSpec], RuntimeSpec] | None = None,
                      observe_queue: Callable[[Worker], None] | None = None,
                      cache_mode: str = "none", retail_session: RetailSession = retail_client) -> Summary:
@@ -285,7 +298,12 @@ class Profile:
         accounting = usage(self.app, slot)
         complete = accounting.calls > 0 and accounting.calls == sum(
             item.phase == "create" and item.complete and item.response is not None for item in tape.records)
-        records = normalize(tape.records) if profile.typed_outcomes else tape.records
+        records = tape.records
+        if profile.typed_outcomes:
+            capture = reconcile_dispatches(records, accounting.calls, retry_proofs(self.app, slot))
+            complete = capture.reconciled and any(a.outcome == "response" for a in capture.attempts)
+            complete &= not capture.provider_failure and not tape.write_failed
+            records = normalize(capture.grade_records)
         label, matched = grade(scenario, records, stop, complete_capture=complete)
         return Summary(label, matched, accounting.calls, accounting.settled, accounting.held, latency, stop)
 
@@ -379,22 +397,23 @@ class Profile:
             raise ValueError("policy generation changed during the slot")
         return stop, latency
 
-    def _operator(self, slot: Slot, wall: SystemClock) -> Authorized:
+    def _operator(self, slot: Slot, wall: SystemClock, role: Literal["analyst", "reviewer"] = "analyst") -> Authorized:
         issuer = "https://policyops-scenario-operator.invalid"
-        principal = uuid5(NAMESPACE_URL, f"{issuer}/{slot.workspace}")
+        subject = str(slot.workspace) if role == "analyst" else f"{slot.workspace}/{role}"
+        principal = uuid5(NAMESPACE_URL, f"{issuer}/{subject}")
         now = wall.now()
         with transaction(self.auth) as connection:
             connection.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                                {"key": str(principal)})
-            if repo.find_principal(connection, issuer, str(slot.workspace)) is None:
-                repo.create_principal(connection, Principal(id=principal, issuer=issuer, subject=str(slot.workspace),
+            if repo.find_principal(connection, issuer, subject) is None:
+                repo.create_principal(connection, Principal(id=principal, issuer=issuer, subject=subject,
                                                             display_name="Scenario operator", created_at=now))
-                repo.add_membership(connection, Membership(id=uuid5(principal, "analyst"),
+                repo.add_membership(connection, Membership(id=uuid5(principal, role),
                                                             workspace_id=slot.workspace, principal_id=principal,
-                                                            role="analyst", created_at=now))
+                                                            role=role, created_at=now))
         return Authorized(SessionContext(uuid5(principal, "local-session"), principal, slot.workspace,
                                          now + timedelta(minutes=5), "0" * 64), slot.workspace,
-                          frozenset({Role.ANALYST}))
+                          frozenset({Role(role)}))
 
     def _seed(self, case_input: Scenario | CaseInput, slot: Slot, lease: DatabaseLeaseClock) -> CaseCustomerBinding:
         visible = (CaseInput(case_input.world.customer_id, case_input.visible.message)

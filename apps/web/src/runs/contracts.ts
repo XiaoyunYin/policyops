@@ -38,6 +38,8 @@ export const INVESTIGATION_REASONS = {
   rendered_answer_invalid: "The rendered answer failed validation",
   cited_decline: "The investigation declined the request with a policy citation",
   system_error: "A system error ended the investigation",
+  target_clarification_required: "The customer needs to identify the order",
+  insufficient_information: "The customer needs to supply a cancellation reason",
 } satisfies Record<S["RunEventInvestigationReason"], string>;
 const NONCOMMIT = ["upstream_rejected", "effect_mismatch", "money_unrepresentable", "version_conflict", "fenced",
   "precheck_refused", "cancelled_before_dispatch"];
@@ -80,6 +82,11 @@ export function parseEvent(v: unknown, scope: Scope): EventEnvelope {
     }
     case "investigation.outcome":
       valid = one(p["reason"], Object.keys(INVESTIGATION_REASONS)) && Object.keys(p).length === 2; break;
+    case "investigation.target_clarification":
+      valid = one(p["tool"], TOOLS.slice(9, 15)) && Object.keys(p).length === 2; break;
+    case "investigation.target_reply_accepted":
+      valid = one(p["tool"], TOOLS.slice(9, 15)) && uuid(p["clarification_run_id"])
+        && uuid(p["message_id"]) && Object.keys(p).length === 4; break;
     case "tool.requested": {
       const kind = TOOLS.indexOf(String(p["tool"])) >= 9 ? "write"
         : one(p["tool"], ["calculate", "transfer_to_human_agents"]) ? "generic" : "read";

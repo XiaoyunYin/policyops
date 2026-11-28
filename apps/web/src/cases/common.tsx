@@ -83,6 +83,7 @@ export function useScopedLoader(): <T>(resource: string, load: (options: BoundRe
 }
 
 const PENDING_LABEL: Readonly<Record<WriteKind, string>> = {
+  clarificationReply: "Recording order selection",
   createCase: "Creating a case…",
   postMessage: "Posting…",
   startRun: "Starting an investigation…",
@@ -91,6 +92,7 @@ const PENDING_LABEL: Readonly<Record<WriteKind, string>> = {
 };
 
 const UNCONFIRMED: Readonly<Record<WriteKind, string>> = {
+  clarificationReply: "Order selection unconfirmed",
   createCase: "We couldn't confirm whether the case was created",
   postMessage: "We couldn't confirm whether your message was posted",
   startRun: "We couldn't confirm whether the investigation was started",
@@ -99,6 +101,7 @@ const UNCONFIRMED: Readonly<Record<WriteKind, string>> = {
 };
 
 const NOT_APPLIED: Readonly<Record<WriteKind, string>> = {
+  clarificationReply: "Order selection was refused",
   createCase: "The case wasn't created",
   postMessage: "Your message wasn't posted",
   startRun: "No investigation was started",

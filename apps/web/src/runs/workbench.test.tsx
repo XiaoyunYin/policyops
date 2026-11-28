@@ -41,6 +41,47 @@ describe("workbench routes and writes", () => {
     expect(message.textContent).toBe(text);
   });
 
+  test("staff can record one order selection using the clarification binding", async () => {
+    const api = fixture();
+    const outcome = event(1, { type: "investigation.outcome", reason: "target_clarification_required" });
+    const clarification = event(2, { type: "investigation.target_clarification", tool: "cancel_pending_order" });
+    api.on("GET", RUN_PATH + "/snapshot", () => json(200, snapshot({ highwater: 2,
+      run: run({ state: "succeeded", event_highwater: 2 }), events: [outcome, clarification],
+      latest_investigation: outcome })));
+    const endpoint = CASE_PATH + "/runs/" + RUN_ID + "/clarification";
+    const candidates = "9".repeat(64);
+    api.on("GET", endpoint, json(200, { case_id: CASE.case_id, run_id: RUN_ID, case_version: 5,
+      tool: "cancel_pending_order", candidate_order_ids: ["#W1234567", "#W7654321"], candidates_sha256: candidates }));
+    const followup = run({ run_id: CITATION_ID, case_version: 6, version: 1 });
+    api.on("POST", endpoint, new Response(JSON.stringify(followup), { status: 202, headers: { ETag: '"1"' } }));
+    const followupPath = "/api/v1/runs/" + CITATION_ID;
+    api.on("GET", followupPath + "/snapshot", json(200, snapshot({ run: followup })));
+    api.on("GET", followupPath + "/citations", json(200, { items: [], next_cursor: null }));
+    api.stream(followupPath + "/events", () => byteStream(""));
+    const { user } = renderApp("/cases/" + CASE.case_id + "/runs/" + RUN_ID);
+    const select = await screen.findByRole("combobox", { name: "Order ID confirmed by the customer" });
+    await user.selectOptions(select, "#W7654321");
+    await user.click(screen.getByRole("button", { name: "Record reply and investigate" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("location")).toHaveProperty("textContent", "/cases/" + CASE.case_id + "/runs/" + CITATION_ID);
+    });
+    const requests = api.callsTo("POST", endpoint);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("If-Match")).toBe('"5"');
+    expect(requests[0]?.body).toEqual({ candidates_sha256: candidates, reply: "#W7654321" });
+  });
+
+  test("a read-only auditor never fetches candidate orders", async () => {
+    const api = fixture(["auditor"]);
+    const outcome = event(1, { type: "investigation.outcome", reason: "target_clarification_required" });
+    api.on("GET", RUN_PATH + "/snapshot", () => json(200, snapshot({ highwater: 1,
+      run: run({ state: "succeeded", event_highwater: 1 }), events: [outcome], latest_investigation: outcome })));
+    renderApp("/cases/" + CASE.case_id + "/runs/" + RUN_ID);
+    expect(await screen.findByText("The customer needs to identify the order")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Order clarification" })).toBeNull();
+    expect(api.calls.filter((call) => call.path.endsWith("/clarification"))).toHaveLength(0);
+  });
+
   test("case entry discovers a run; a pinned reload uses the exact ID and never posts", async () => {
     const api = fixture(["auditor"]);
     renderApp(`/cases/${CASE.case_id}/runs/${RUN_ID}`);

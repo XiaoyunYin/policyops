@@ -51,11 +51,25 @@ class InvestigationReason(StrEnum):
     RENDERED_ANSWER_INVALID = "rendered_answer_invalid"
     CITED_DECLINE = "cited_decline"
     SYSTEM_ERROR = "system_error"
+    TARGET_CLARIFICATION_REQUIRED = "target_clarification_required"
+    INSUFFICIENT_INFORMATION = "insufficient_information"
 
 
 class InvestigationOutcome(WireModel):
     type: Literal["investigation.outcome"] = "investigation.outcome"
     reason: InvestigationReason
+
+
+class TargetClarificationRequested(WireModel):
+    type: Literal["investigation.target_clarification"] = "investigation.target_clarification"
+    tool: ToolName
+
+
+class TargetReplyAccepted(WireModel):
+    type: Literal["investigation.target_reply_accepted"] = "investigation.target_reply_accepted"
+    clarification_run_id: UUID
+    message_id: UUID
+    tool: ToolName
 
 
 class ToolCallRequested(WireModel):
@@ -194,7 +208,7 @@ class ErrorRaised(WireModel):
 EventPayload = Annotated[
     RunStateChanged | MessagePosted | ToolCallRequested | ToolCallFinished | ProposalPresented | ConsentRecorded
     | ClarificationRequested | ApprovalDecided | EscalationRequested | ErrorRaised | ExecutionChanged | ReviewOutcome
-    | RunStopped | InvestigationOutcome,
+    | RunStopped | InvestigationOutcome | TargetClarificationRequested | TargetReplyAccepted,
     Field(discriminator="type"),
 ]
 

@@ -319,7 +319,9 @@
         "citation_recording_failed",
         "rendered_answer_invalid",
         "cited_decline",
-        "system_error"
+        "system_error",
+        "target_clarification_required",
+        "insufficient_information"
       ],
       "title": "InvestigationReason",
       "type": "string"
@@ -691,6 +693,56 @@
       "title": "StopReason",
       "type": "string"
     },
+    "TargetClarificationRequested": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "type": {
+          "const": "investigation.target_clarification",
+          "default": "investigation.target_clarification",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "TargetClarificationRequested",
+      "type": "object"
+    },
+    "TargetReplyAccepted": {
+      "additionalProperties": false,
+      "properties": {
+        "clarification_run_id": {
+          "format": "uuid",
+          "title": "Clarification Run Id",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        },
+        "type": {
+          "const": "investigation.target_reply_accepted",
+          "default": "investigation.target_reply_accepted",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "clarification_run_id",
+        "message_id",
+        "tool"
+      ],
+      "title": "TargetReplyAccepted",
+      "type": "object"
+    },
     "ToolCallFinished": {
       "additionalProperties": false,
       "properties": {
@@ -825,6 +877,8 @@
           "escalation.requested": "#/$defs/EscalationRequested",
           "execution.changed": "#/$defs/ExecutionChanged",
           "investigation.outcome": "#/$defs/InvestigationOutcome",
+          "investigation.target_clarification": "#/$defs/TargetClarificationRequested",
+          "investigation.target_reply_accepted": "#/$defs/TargetReplyAccepted",
           "proposal.presented": "#/$defs/ProposalPresented",
           "review.outcome": "#/$defs/ReviewOutcome",
           "run.state_changed": "#/$defs/RunStateChanged",
@@ -876,6 +930,12 @@
         },
         {
           "$ref": "#/$defs/InvestigationOutcome"
+        },
+        {
+          "$ref": "#/$defs/TargetClarificationRequested"
+        },
+        {
+          "$ref": "#/$defs/TargetReplyAccepted"
         }
       ],
       "title": "Payload"

@@ -7,9 +7,11 @@ import time
 from typing import Literal
 from uuid import UUID
 
+from policyops.domain.retail_rules import Denied
 from policyops.gateway.steps import Gateway, StepResult
+from policyops.orchestration import investigation_prompt as prompt
 from policyops.orchestration.facts import critical_fact
-from policyops.orchestration.graph import ABSTENTION
+from policyops.orchestration.graph import ABSTENTION, Clarification
 from policyops.orchestration.state import AwaitingApproval, InvestigationState
 from policyops.orchestration.stops import InvestigationStop
 from policyops.persistence import repositories as repo
@@ -25,6 +27,7 @@ from policyops_contracts.events import InvestigationReason
 from policyops_contracts.gateway import LookupObservation, ToolError
 from policyops_contracts.grounding import Assertion, CitationBundle, CitedQuote, GroundedAnswer, ValidatedAnswer
 from policyops_contracts.proposal import EvidenceRef
+from policyops_contracts.retail import ModifyUserAddress, ToolName
 from policyops_contracts.retrieval import RetrievalConfig, RetrievalQuery, RetrievalRefused, RetrievalScope
 from policyops_contracts.scalars import CaseScope
 from policyops_contracts.stops import StopDetails, StopReason
@@ -69,6 +72,7 @@ class InvestigationAdapters:
     disclose_lookup_user_id: bool = False
     observe_write: Callable[[AgentToolCall, StepResult], None] | None = None
     typed_outcomes: bool = False
+    selected_target: tuple[ToolName | None, str] | None = None
 
     def __post_init__(self) -> None:
         run = self.gateway.scope.run
@@ -163,10 +167,18 @@ class InvestigationAdapters:
                                disclose_lookup_user_id=self.disclose_lookup_user_id)
         return await port.execute(call, step=step, deadline=deadline)
 
-    async def propose(self, state: InvestigationState, *, deadline: float) -> AwaitingApproval | ToolResult:
+    async def propose(self, state: InvestigationState, *, deadline: float
+                      ) -> AwaitingApproval | Clarification | ToolResult:
         call, step = self._step(state)
         if not isinstance(step.call, WRITE_CALLS):
             raise ValueError("not a write proposal")
+        if self.selected_target is not None:
+            tool, order_id = self.selected_target
+            wrong_action = tool is not None and step.call.tool != tool
+            wrong_order = not isinstance(step.call, ModifyUserAddress) and step.call.order_id != order_id
+            if wrong_action or wrong_order:
+                return ToolResult(call_id=call.call_id, content="Use the customer's confirmed order and action.",
+                                  is_error=True)
         scope = self.gateway.scope
         # Reconcile a committed preparation BEFORE collecting mutable retail facts again.
         with workspace_transaction(self.proposals.app_engine, scope.run.workspace_id) as connection:
@@ -190,13 +202,17 @@ class InvestigationAdapters:
         result = self.gateway.step(step, previous=state.previous_step, sequence=state.step_count)
         if self.observe_write is not None:
             self.observe_write(call, result)
+        if (self.typed_outcomes and isinstance(result.decision, Denied)
+                and result.decision.detail == "target_clarification_required"):
+            return Clarification(InvestigationReason.TARGET_CLARIFICATION_REQUIRED)
         if result.collected is None:
             return ToolResult(call_id=call.call_id, content=(result.observation.model_dump_json()
                                                             if result.observation else "Proposal refused."),
                               is_error=True)
         prepared = self.proposals.create_once(scope, step.call, result.collected, token=self.token,
                                               step=state.step_count, evidence=state.recorded_evidence,
-                                              rationale=f"Requested tool: {call.name}.")
+                                              rationale=f"Requested tool: {call.name}.",
+                                              check_confirmation=self.typed_outcomes)
         if isinstance(prepared, Prepared):
             with workspace_transaction(self.proposals.app_engine, scope.run.workspace_id) as connection:
                 row = repo.proposal_row(connection, prepared.proposal.proposal_id, prepared.proposal.proposal_version)
@@ -209,7 +225,16 @@ class InvestigationAdapters:
 
     def finalize(self, state: InvestigationState, *, deadline: float
                  ) -> tuple[Literal["answered", "abstained"], str]:
-        answer = None if state.next_action is None else state.next_action.answer
+        action = state.next_action
+        if (self.typed_outcomes and action is not None and action.call is not None
+                and action.call.name == prompt.CLARIFY):
+            request = prompt.ClarificationInput.model_validate_json(action.call.arguments_json)
+            if request.reason == "missing_reason":
+                return self._abstain(InvestigationReason.INSUFFICIENT_INFORMATION)
+            candidates = self.gateway.clarification_candidates(request.tool)
+            if self.selected_target is None and candidates is not None and len(candidates) > 1:
+                return self._abstain(InvestigationReason.TARGET_CLARIFICATION_REQUIRED)
+        answer = None if action is None else action.answer
         if answer is None or answer.outcome != "answer":
             return self._abstain(InvestigationReason.MODEL_ABSTAINED)
         refs = self.record(answer, state.retrieved_steps, deadline)

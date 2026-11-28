@@ -6,18 +6,23 @@ from dataclasses import replace
 from decimal import Decimal
 import json
 from pathlib import Path
+import time
 from typing import Any
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx2
 from pydantic import SecretStr
 import pytest
 
-from policyops.orchestration.investigation_prompt import catalog
+from policyops.orchestration.graph import Actions, InvestigationGraph
+from policyops.orchestration.investigation_prompt import DECLINE, FINISH, catalog
 from policyops.orchestration.mechanics import Notice, Use, parse
+from policyops.orchestration.state import InvestigationState
 from policyops.providers.adapters import count, invoke
 from policyops.providers.results import Evidence, anthropic_result, openai_result
 from policyops.providers.serialize import prepare
+from policyops_contracts.conversation import AgentLimits, RuntimeNotice, UserMessage
 from policyops_contracts.model import Message, ModelRequest, ReportedUsage, TextPart, ToolSpec
 from policyops_evals.cli import main
 from policyops_evals.scenarios.arms import C4_ARMS, C4_PROFILE
@@ -26,6 +31,7 @@ from policyops_evals.scenarios.grading import grade_slot
 from policyops_evals.scenarios.grading_v2 import normalize
 from policyops_evals.scenarios.recording import Exchange, Recorder, Replay, ReplayMismatch, Tape, Wire, digest, phase_of
 from policyops_evals.scenarios.runtime import AgentModel, Slot, configuration
+from policyops_testing.agent_fakes import FakeKnowledge, ScriptedModel, fictional_policy, report
 
 from .test_scenario_grading import ARGS, CANCEL_TOOL, POSITIVE, REFUSAL, _call, _exchange, _message, _reads
 
@@ -79,6 +85,47 @@ def test_parse_actual_wire_result(model: AgentModel, mode: str) -> None:
         assert "already cancelled" not in repr(relaxed)
     else:
         assert isinstance(strict, Notice) and isinstance(relaxed, Notice)
+
+
+
+@pytest.mark.parametrize("model", C4_ARMS)
+@pytest.mark.parametrize("control", [FINISH, DECLINE])
+@pytest.mark.parametrize("valid", [True, False])
+def test_mixed_control_uses_its_schema_and_discards_text(model: AgentModel, control: str, valid: bool) -> None:
+    accompanying = "The order was already cancelled."
+    args = {"v": "policyops.grounded-answer/v1", "outcome": "answer", "abstention": None,
+            "assertions": [{"text": "A cited decision.", "policy_dependent": True,
+                            "citations": [{"step": 0, "evidence_id": "E1", "quote": "A quote.",
+                                           "start": None, "end": None}]}]}
+    if not valid:
+        args["assertions"] = []  # admitted JSON shape, invalid GroundedAnswer outcome
+    descriptor = next(tool for tool in catalog(C4_PROFILE).all_tools() if tool.name == control)
+    request = _request().model_copy(update={"tools": (ToolSpec(
+        name=descriptor.name, description=descriptor.description,
+        parameters_schema_json=descriptor.parameters_schema_json,
+    ),)})
+    prepared = prepare(request, configuration(agent_model=model), "agent")
+    output = [_message(accompanying), _call(control, args)]
+    evidence = Evidence(None, ReportedUsage(state="unknown"), None, None)
+    result = (openai_result({"status": "completed", "output": output}, prepared, evidence)
+              if prepared.provider == "openai" else anthropic_result(messages_reply(output), prepared, evidence))
+    assert result.text == accompanying and len(result.tool_calls) == 1
+    state = InvestigationState(state_version=2, workspace_id=uuid4(), case_id=uuid4(), run_id=uuid4(),
+                               graph_sha256="1" * 64, prompt_sha256="2" * 64, config_sha256="3" * 64,
+                               transcript=(UserMessage(text="What is the policy?"),))
+    graph = InvestigationGraph(ScriptedModel([report(result)]), FakeKnowledge(), Mock(spec=Actions),
+                               fictional_policy(), AgentLimits(consecutive_invalid=2), time.monotonic() + 10,
+                               lambda: None, profile=C4_PROFILE)
+    parsed = asyncio.run(graph.investigate(state))
+    assert accompanying not in parsed.model_dump_json()
+    if valid:
+        assert parsed.next_action is not None and parsed.next_action.answer is not None
+        assert parsed.next_action.answer.assertions[0].text == "A cited decision."
+        assert (parsed.next_action.call is not None) == (control == DECLINE)
+    else:
+        assert parsed.next_action is None and parsed.invalid_count == 1
+        assert isinstance(parsed.transcript[-1], RuntimeNotice)
+        assert parsed.transcript[-1].code == "invalid_arguments"
 
 
 def _messages_exchange(record: Exchange) -> Exchange:

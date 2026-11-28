@@ -78,7 +78,13 @@ from policyops.services.proposal_views import (
 from policyops.services.writes import not_found
 from policyops_contracts.consent import CaseMessage, ProposalPresentationRecord, SimulatorConfirmationEvent
 from policyops_contracts.errors import ErrorCode
-from policyops_contracts.events import ClarificationRequested, ConsentRecorded, MessagePosted, ProposalPresented
+from policyops_contracts.events import (
+    ClarificationRequested,
+    ConsentRecorded,
+    MessagePosted,
+    ProposalPresented,
+    TargetReplyAccepted,
+)
 from policyops_contracts.proposal import ActionProposal, EvidenceRef
 from policyops_contracts.retail import (
     CancelPendingOrder,
@@ -249,7 +255,8 @@ class ProposalService:
 
     def create_once(self, scope: GatewayScope, call: WriteToolCall, collected: Collected, *,
                     token: run_store.ClaimToken, step: int, evidence: Sequence[EvidenceRef] = (),
-                    rationale: str) -> Prepared | ProposalRefused | Denied | Escalated:
+                    rationale: str, check_confirmation: bool = False
+                    ) -> Prepared | ProposalRefused | Denied | Escalated:
         """Prepare and present atomically under the worker fence; reconcile the SAME run/step after uncertainty.
 
         Equality binds the request, not mutable facts or a new expiry. An original
@@ -264,7 +271,8 @@ class ProposalService:
             raise ValueError("proposal claim does not match scope")
         with workspace_transaction(self.app_engine, scope.run.workspace_id) as connection:
             created = self._create_tx(connection, scope, checked_call, collected, checked_evidence, rationale_text,
-                                      creation_step=step, token=token)
+                                      creation_step=step, token=token,
+                                      check_confirmation=check_confirmation)
             if not isinstance(created, Created):
                 return created
             proposal = created.proposal
@@ -295,7 +303,8 @@ class ProposalService:
 
     def _create_tx(self, connection: Connection, scope: GatewayScope, checked_call: WriteToolCall,
                    collected: Collected, checked_evidence: tuple[EvidenceRef, ...], rationale_text: str, *,
-                   creation_step: int | None = None, token: run_store.ClaimToken | None = None
+                   creation_step: int | None = None, token: run_store.ClaimToken | None = None,
+                   check_confirmation: bool = False
                    ) -> Created | ProposalRefused | Denied | Escalated:
         run_scope = scope.run
         case = repo.lock_case(connection, run_scope.case_id)
@@ -339,6 +348,16 @@ class ProposalService:
                     raise ImmutableRecord("proposal replay has no atomic presentation")
                 return Created(original, ())
         tool = ToolName(checked_call.tool)
+        if check_confirmation:
+            accepted = run_store.latest_event_of_type(connection, run, "investigation.target_reply_accepted")
+            if isinstance(accepted, TargetReplyAccepted):
+                message = repo.message_by_id(connection, CaseScope(workspace_id=run.workspace_id,
+                                                                      case_id=run.case_id), accepted.message_id)
+                if (message is None or message.source != "operator_entered_customer"
+                        or case.version != run.case_version or tool != accepted.tool
+                        or isinstance(checked_call, ModifyUserAddress) or checked_call.order_id != message.text):
+                    return _refused(ErrorCode.POLICY_DENIED, "proposal.confirmed_target_changed",
+                                    "the proposal does not match the customer's confirmed target")
         if creation_step is not None and tool in ORDER_TARGETS:
             selection = collected.facts.target_selection
             _, rule_id = ORDER_TARGETS[tool]

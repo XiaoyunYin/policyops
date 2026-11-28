@@ -623,6 +623,28 @@
         "title": "CitationSummary",
         "type": "object"
       },
+      "ClarificationReplyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Candidates Sha256",
+            "type": "string"
+          },
+          "reply": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Reply",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidates_sha256",
+          "reply"
+        ],
+        "title": "ClarificationReplyIn",
+        "type": "object"
+      },
       "ClarificationRequested": {
         "additionalProperties": false,
         "properties": {
@@ -653,6 +675,52 @@
           "reason"
         ],
         "title": "ClarificationRequested",
+        "type": "object"
+      },
+      "ClarificationView": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_order_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidate Order Ids",
+            "type": "array"
+          },
+          "candidates_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Candidates Sha256",
+            "type": "string"
+          },
+          "case_id": {
+            "format": "uuid",
+            "title": "Case Id",
+            "type": "string"
+          },
+          "case_version": {
+            "maximum": 9007199254740992.0,
+            "minimum": 1.0,
+            "title": "Case Version",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ToolName"
+          }
+        },
+        "required": [
+          "case_id",
+          "run_id",
+          "case_version",
+          "tool",
+          "candidate_order_ids",
+          "candidates_sha256"
+        ],
+        "title": "ClarificationView",
         "type": "object"
       },
       "ConsentRecorded": {
@@ -990,6 +1058,8 @@
                 "escalation.requested": "#/components/schemas/RunEventEscalationRequested",
                 "execution.changed": "#/components/schemas/RunEventExecutionChanged",
                 "investigation.outcome": "#/components/schemas/RunEventInvestigationOutcome",
+                "investigation.target_clarification": "#/components/schemas/RunEventTargetClarificationRequested",
+                "investigation.target_reply_accepted": "#/components/schemas/RunEventTargetReplyAccepted",
                 "proposal.presented": "#/components/schemas/RunEventProposalPresented",
                 "review.outcome": "#/components/schemas/RunEventReviewOutcome",
                 "run.state_changed": "#/components/schemas/RunEventRunStateChanged",
@@ -1041,6 +1111,12 @@
               },
               {
                 "$ref": "#/components/schemas/RunEventInvestigationOutcome"
+              },
+              {
+                "$ref": "#/components/schemas/RunEventTargetClarificationRequested"
+              },
+              {
+                "$ref": "#/components/schemas/RunEventTargetReplyAccepted"
               }
             ],
             "title": "Payload"
@@ -1358,7 +1434,9 @@
           "citation_recording_failed",
           "rendered_answer_invalid",
           "cited_decline",
-          "system_error"
+          "system_error",
+          "target_clarification_required",
+          "insufficient_information"
         ],
         "title": "InvestigationReason",
         "type": "string"
@@ -2957,7 +3035,9 @@
           "citation_recording_failed",
           "rendered_answer_invalid",
           "cited_decline",
-          "system_error"
+          "system_error",
+          "target_clarification_required",
+          "insufficient_information"
         ],
         "title": "InvestigationReason",
         "type": "string"
@@ -3328,6 +3408,56 @@
         ],
         "title": "StopReason",
         "type": "string"
+      },
+      "RunEventTargetClarificationRequested": {
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "$ref": "#/components/schemas/RunEventToolName"
+          },
+          "type": {
+            "const": "investigation.target_clarification",
+            "default": "investigation.target_clarification",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "title": "TargetClarificationRequested",
+        "type": "object"
+      },
+      "RunEventTargetReplyAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "clarification_run_id": {
+            "format": "uuid",
+            "title": "Clarification Run Id",
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/RunEventToolName"
+          },
+          "type": {
+            "const": "investigation.target_reply_accepted",
+            "default": "investigation.target_reply_accepted",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clarification_run_id",
+          "message_id",
+          "tool"
+        ],
+        "title": "TargetReplyAccepted",
+        "type": "object"
       },
       "RunEventToolCallFinished": {
         "additionalProperties": false,
@@ -3889,6 +4019,56 @@
         ],
         "title": "StopReason",
         "type": "string"
+      },
+      "TargetClarificationRequested": {
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "$ref": "#/components/schemas/ToolName"
+          },
+          "type": {
+            "const": "investigation.target_clarification",
+            "default": "investigation.target_clarification",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "title": "TargetClarificationRequested",
+        "type": "object"
+      },
+      "TargetReplyAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "clarification_run_id": {
+            "format": "uuid",
+            "title": "Clarification Run Id",
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ToolName"
+          },
+          "type": {
+            "const": "investigation.target_reply_accepted",
+            "default": "investigation.target_reply_accepted",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clarification_run_id",
+          "message_id",
+          "tool"
+        ],
+        "title": "TargetReplyAccepted",
+        "type": "object"
       },
       "ToolCallFinished": {
         "additionalProperties": false,
@@ -6289,6 +6469,370 @@
           }
         ],
         "summary": "Start Run"
+      }
+    },
+    "/api/v1/cases/{case_id}/runs/{run_id}/clarification": {
+      "get": {
+        "operationId": "get_clarification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The principal_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session now belongs to another principal, the request is refused with 409 context_changed and not applied.",
+            "in": "header",
+            "name": "PolicyOps-Expected-Principal",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The workspace_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session's selected workspace is now another one (or none), the request is refused with 409 context_changed and not applied.",
+            "in": "header",
+            "name": "PolicyOps-Expected-Workspace",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ClarificationView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Clarification"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Malformed or duplicate Content-Length, a request body that is not valid UTF-8, (on workspace routes) a missing PolicyOps-Expected-Principal or PolicyOps-Expected-Workspace header, or (on writes) a missing Idempotency-Key header."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid session (sign in again)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden: workspace not selected, no membership, role, CSRF token or Origin refused."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found in the selected workspace."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict: the session is no longer the expected principal or workspace (code context_changed: the request was not applied), stale version, refused status transition, Idempotency-Key reused for another request, an already active run, or an event position that is no longer retained."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request body is larger than 64 KiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request is not valid: malformed JSON, or a body, path, query or header value that fails validation (no input is echoed)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected failure (no internals are disclosed)."
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Get Clarification"
+      },
+      "post": {
+        "operationId": "reply_to_clarification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The principal_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session now belongs to another principal, the request is refused with 409 context_changed and not applied.",
+            "in": "header",
+            "name": "PolicyOps-Expected-Principal",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The workspace_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session's selected workspace is now another one (or none), the request is refused with 409 context_changed and not applied.",
+            "in": "header",
+            "name": "PolicyOps-Expected-Workspace",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Client-chosen key, unique per intended write. A retry with the same key and request replays the original response; the same key with a different request is a 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._~-]{8,128}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The strong ETag of the case version this change is based on, for example \"3\".",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "pattern": "^\"[1-9][0-9]{0,15}\"$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClarificationReplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description": "Queued follow-up investigation.",
+            "headers": {
+              "ETag": {
+                "description": "Strong ETag of the case version.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "Present and \"true\" when this is a replay of the original response.",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "URL of the run.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Malformed or duplicate Content-Length, a request body that is not valid UTF-8, (on workspace routes) a missing PolicyOps-Expected-Principal or PolicyOps-Expected-Workspace header, or (on writes) a missing Idempotency-Key header."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid session (sign in again)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden: workspace not selected, no membership, role, CSRF token or Origin refused."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found in the selected workspace."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict: the session is no longer the expected principal or workspace (code context_changed: the request was not applied), stale version, refused status transition, Idempotency-Key reused for another request, an already active run, or an event position that is no longer retained."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request body is larger than 64 KiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The request is not valid: malformed JSON, or a body, path, query or header value that fails validation (no input is echoed)."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "A required precondition (If-Match) is missing."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unexpected failure (no internals are disclosed)."
+          }
+        },
+        "security": [
+          {
+            "csrf": [],
+            "session": []
+          }
+        ],
+        "summary": "Reply To Clarification"
       }
     },
     "/api/v1/evidence/{citation_id}": {

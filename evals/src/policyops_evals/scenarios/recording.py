@@ -1,6 +1,7 @@
 """Bounded provider cassettes at the transport seam, before SDK normalization."""
 
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections import Counter
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
@@ -23,7 +24,7 @@ from policyops_contracts.retail import WRITE_TOOLS, ToolName
 
 MAX_BODY_BYTES = MAX_RESPONSE_BYTES
 MAX_EXCHANGES = 16  # a count and an inference for each of eight calls, with zero retries or repairs
-MAX_V2_EXCHANGES = 2 * MAX_EXCHANGES  # room for one count/create pair on each provably unbilled retry
+MAX_V2_EXCHANGES = MAX_EXCHANGES  # retries consume the same eight physical dispatch units
 Phase = Literal["count", "create"]
 Wire = Literal["openai", "anthropic"]
 Secret = re.compile(
@@ -137,6 +138,81 @@ class Exchange(BaseModel):
     complete: bool = False
     # Existing tape receipts hash model_dump_json directly, including after reload.
     wire: Wire = Field(default="openai", exclude_if=lambda value: value == "openai")
+
+
+RetryProof = Literal["transport_not_sent", "http_429", "http_529"]
+
+
+CaptureOutcome = Literal["response", "transport_not_sent", "http_429", "http_529", "provider_failure"]
+
+
+@dataclass(frozen=True)
+class AttemptCapture:
+    attempt: int
+    exchange: int | None
+    outcome: CaptureOutcome
+
+
+@dataclass(frozen=True)
+class DispatchCapture:
+    reconciled: bool
+    attempts: tuple[AttemptCapture, ...]
+    grade_records: tuple[Exchange, ...]
+    provider_failure: bool
+
+
+def reconcile_dispatches(records: Sequence[Exchange], grants: int,
+                         proofs: Sequence[RetryProof]) -> DispatchCapture:
+    """Bind physical dispatches and provable releases, retaining failures in the raw tape."""
+    counts = Counter(proofs)
+    created = {e.attempt: e for e in records if e.phase == "create"}
+    count_exchanges = {e.attempt: e for e in records if e.phase == "count"}
+    unseen = sorted(set(count_exchanges) - set(created))
+    absent = counts["transport_not_sent"]
+    attempts: list[AttemptCapture] = []
+    ignored: set[int] = set()
+    valid = (len(created) + absent == grants and absent <= len(unseen)
+             and set(created) <= set(count_exchanges)
+             and len(created) + len(count_exchanges) == len(records)
+             and all(item.request is not None for item in records))
+    failure = False
+    for attempt, exchange in sorted(created.items()):
+        outcome: CaptureOutcome
+        detail = object_from(exchange.response)
+        if exchange.status == 429 and counts["http_429"]:
+            outcome = "http_429"
+            counts["http_429"] -= 1
+        elif exchange.status == 529 and counts["http_529"]:
+            outcome = "http_529"
+            counts["http_529"] -= 1
+        elif (exchange.complete and exchange.response is not None and exchange.status == 200
+              and detail.get("status") not in {"failed", "cancelled"}):
+            outcome = "response"
+        else:
+            outcome = "provider_failure"
+            failure = True
+        attempts.append(AttemptCapture(attempt, exchange.index, outcome))
+        if outcome in ("http_429", "http_529"):
+            ignored.update((exchange.index, count_exchanges[attempt].index) if attempt in count_exchanges
+                           else (exchange.index,))
+    # Counts without a dispatch also occur when a pre-dispatch check refuses. A
+    # proved not-sent retry has the successful count of its own physical attempt.
+    successful_unseen = [n for n in unseen if count_exchanges[n].complete and count_exchanges[n].status == 200]
+    valid &= absent <= len(successful_unseen) and not (counts["http_429"] or counts["http_529"])
+    # A pre-dispatch refusal exits the graph, so its unmatched count can
+    # occur only after all dispatches. Earlier missing creates need proof.
+    for attempt in successful_unseen[:absent]:
+        attempts.append(AttemptCapture(attempt, None, "transport_not_sent"))
+        ignored.add(count_exchanges[attempt].index)
+    attempts.sort(key=lambda a: a.attempt)
+    ungranted_counts = set(unseen) - set(successful_unseen[:absent])
+    last_dispatch = attempts[-1].attempt if attempts else -1
+    valid &= len(ungranted_counts) <= 1 and all(attempt > last_dispatch for attempt in ungranted_counts)
+    failure |= bool(attempts and attempts[-1].outcome != "response")
+    failure |= any(e.phase == "count" and (not e.complete or e.status != 200) for e in records)
+    kept = [e for e in records if e.index not in ignored] if valid else list(records)
+    normalized = tuple(e.model_copy(update={"index": index}) for index, e in enumerate(kept))
+    return DispatchCapture(valid, tuple(attempts), normalized, failure)
 
 
 class Tape:

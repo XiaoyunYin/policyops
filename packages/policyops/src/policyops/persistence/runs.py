@@ -179,6 +179,14 @@ def active_workbench_run(connection: Connection, case_id: UUID) -> UUID | None:
     return row[0] if row else None
 
 
+def latest_workbench_run(connection: Connection, case_id: UUID) -> Run | None:
+    row = connection.execute(text(
+        f"SELECT {RUN_COLUMNS} FROM app.runs WHERE case_id = :case AND mode = 'workbench' "  # noqa: S608
+        "ORDER BY case_version DESC, created_at DESC, id DESC LIMIT 1"
+    ), {"case": case_id}).mappings().first()
+    return _run(row) if row else None
+
+
 # -- creation ---------------------------------------------------------------------------------------------------
 
 def create_run(connection: Connection, *, run_id: UUID, workspace_id: UUID, case_id: UUID, case_version: int,
@@ -254,6 +262,17 @@ def events_after(connection: Connection, run: Run, after: int, limit: int) -> li
         "WHERE run_id = :r AND sequence > :after ORDER BY sequence LIMIT :limit"),
         {"r": run.id, "after": after, "limit": limit}).all()
     return [decode_event(run, row) for row in rows]
+
+
+def latest_event_of_type(connection: Connection, run: Run, event_type: str) -> EventPayload | None:
+    row = connection.execute(text(
+        "SELECT id, sequence, event_type, schema_version, payload::text AS payload, occurred_at FROM app.run_events "
+        "WHERE run_id = :run AND event_type = :type ORDER BY sequence DESC LIMIT 1"
+    ), {"run": run.id, "type": event_type}).first()
+    if row is None:
+        return None
+    event = decode_event(run, row)
+    return event.payload if isinstance(event, EventEnvelope) else None
 
 
 def decode_event(run: Run, row: Any) -> StoredEvent:

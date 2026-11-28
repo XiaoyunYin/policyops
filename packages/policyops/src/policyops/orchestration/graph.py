@@ -48,6 +48,7 @@ from policyops_contracts.conversation import (
     RuntimeNotice,
     ToolResult,
 )
+from policyops_contracts.events import InvestigationReason
 from policyops_contracts.grounding import GroundedAnswer
 from policyops_contracts.model import ModelResult
 from policyops_contracts.proposal import EvidenceRef
@@ -61,9 +62,15 @@ GRAPH_TARGETS = (*GRAPH_NODES, END)
 ABSTENTION = "I cannot answer from the available verified policy evidence."
 
 
+@dataclass(frozen=True)
+class Clarification:
+    reason: InvestigationReason
+
+
 class Actions(Protocol):
     async def read(self, state: InvestigationState, *, deadline: float) -> ToolResult: ...
-    async def propose(self, state: InvestigationState, *, deadline: float) -> AwaitingApproval | ToolResult: ...
+    async def propose(self, state: InvestigationState, *, deadline: float
+                      ) -> AwaitingApproval | Clarification | ToolResult: ...
     def evidence(self, index: int) -> tuple[EvidenceRef, ...]: ...
     def finalize(self, state: InvestigationState, *, deadline: float
                  ) -> tuple[Literal["answered", "abstained"], str]: ...
@@ -220,11 +227,23 @@ class InvestigationGraph:
         action: Notice | Say | Use
         # Control tools use the same one-call gate, then their own schema (never retail to_agent_step).
         finish_tools = {prompt.FINISH, prompt.DECLINE} if self.profile.typed_outcomes else {prompt.FINISH}
-        if (result.outcome == "completed" and len(result.tool_calls) == 1 and not result.text
+        if self.profile.typed_outcomes:
+            finish_tools.add(prompt.CLARIFY)
+        if (result.outcome == "completed" and len(result.tool_calls) == 1
+                and (not result.text or self.profile.typed_outcomes)
                 and result.tool_calls[0].name in finish_tools):
             finish = result.tool_calls[0]
             if after_transfer(state.previous_step):
                 action = Notice("protocol_violation")
+            elif finish.name == prompt.CLARIFY:
+                try:
+                    prompt.ClarificationInput.model_validate_json(finish.arguments_json)
+                except ValidationError as error:
+                    action = Notice("invalid_arguments", argument_issue(finish.name, error))
+                else:
+                    return update(state, invalid_count=0,
+                                  next_action=InvestigationAction(kind="finalize", call=AgentToolCall(
+                                      name=finish.name, call_id=finish.call_id, arguments_json=finish.arguments_json)))
             else:
                 try:
                     answer = GroundedAnswer.model_validate_json(finish.arguments_json)
@@ -294,6 +313,8 @@ class InvestigationGraph:
         else:
             produced = (await self.actions.propose(state, deadline=self.deadline) if name == "propose"
                         else await self.actions.read(state, deadline=self.deadline))
+            if isinstance(produced, Clarification):
+                return completed(update(state, pending_tool=None), "abstained", produced.reason.value)
             if isinstance(produced, AwaitingApproval):
                 facts = state.critical_facts
                 if produced.fact is not None:

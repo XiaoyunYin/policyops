@@ -79,6 +79,7 @@ from policyops_contracts.events import (
     MessagePosted,
     RunStateChanged,
     RunStopped,
+    TargetClarificationRequested,
 )
 from policyops_contracts.scalars import CaseScope
 from policyops_contracts.stops import StopDetails, StopReason
@@ -371,6 +372,9 @@ class Worker:
                                                                          source="agent"), now)
                         if outcome.reason is not None:
                             store.append_event(connection, run, InvestigationOutcome(reason=outcome.reason), now)
+                        if outcome.clarification_tool is not None:
+                            store.append_event(connection, run,
+                                TargetClarificationRequested(tool=outcome.clarification_tool), now)
                     elif isinstance(outcome, AwaitingApproval):
                         proposal = repo.get_proposal(connection, outcome.proposal_id, outcome.proposal_version)
                         row = repo.proposal_row(connection, outcome.proposal_id, outcome.proposal_version)

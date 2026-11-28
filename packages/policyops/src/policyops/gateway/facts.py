@@ -26,7 +26,7 @@ from typing import Any
 
 from policyops.adapters.retail_client import Refused, Unknown
 from policyops.domain.retail_rules import MAX_SIBLING_READS, ONCE_PER_ORDER, ORDER_TARGETS, RetailFacts, TargetSelection
-from policyops.gateway.ports import GatewayScope, HistoryPort, RetailPort
+from policyops.gateway.ports import GatewayScope, HistoryPort, RetailPort, check_retail_binding
 from policyops_contracts.errors import ErrorCode
 from policyops_contracts.retail import (
     ExchangeDeliveredOrderItems,
@@ -106,6 +106,34 @@ def _read_order(retail: RetailPort, order_id: str, absent: FactsRefused) -> tupl
             result.resource_versions != _version("order", order_id, output.order.version):
         raise _Stop(INVALID)
     return output, result
+
+
+def clarification_candidates(retail: RetailPort, scope: GatewayScope, tool: ToolName) -> tuple[str, ...] | None:
+    """Read current owned, status-eligible orders on one coherent, bounded retail snapshot."""
+    check_retail_binding(scope, retail)
+    if tool not in ORDER_TARGETS:
+        return None
+    budget = MAX_SIBLING_READS + 1
+    for _ in range(MAX_COLLECTIONS):
+        try:
+            user = _read(retail, GetUserDetails(user_id=scope.customer_user_id), INVALID)
+            output = user.output
+            if (not isinstance(output, UserOutput) or output.user.user_id != scope.customer_user_id
+                    or user.resource_versions != _version("user", scope.customer_user_id, output.user.version)):
+                return None
+            ids = output.user.order_ids
+            if len(ids) > budget or len(set(ids)) != len(ids):
+                return None
+            budget -= len(ids)
+            orders = [_read_order(retail, order_id, INVALID) for order_id in ids]
+        except _Stop:
+            return None
+        if any(order.order.user_id != scope.customer_user_id for order, _ in orders):
+            return None
+        if all(result.case_version == user.case_version for _, result in orders):
+            status, _ = ORDER_TARGETS[tool]
+            return tuple(sorted(order.order.order_id for order, _ in orders if order.order.status == status))
+    return None
 
 
 def _collect_once(retail: RetailPort, scope: GatewayScope, call: WriteToolCall, *,

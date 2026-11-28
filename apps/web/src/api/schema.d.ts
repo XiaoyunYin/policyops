@@ -176,6 +176,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/{case_id}/runs/{run_id}/clarification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Clarification */
+        get: operations["get_clarification"];
+        put?: never;
+        /** Reply To Clarification */
+        post: operations["reply_to_clarification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evidence/{citation_id}": {
         parameters: {
             query?: never;
@@ -644,6 +662,13 @@ export interface components {
             /** Version Sha256 */
             version_sha256: string;
         };
+        /** ClarificationReplyIn */
+        ClarificationReplyIn: {
+            /** Candidates Sha256 */
+            candidates_sha256: string;
+            /** Reply */
+            reply: string;
+        };
         /** ClarificationRequested */
         ClarificationRequested: {
             /**
@@ -662,6 +687,26 @@ export interface components {
              * @constant
              */
             type: "consent.clarification_requested";
+        };
+        /** ClarificationView */
+        ClarificationView: {
+            /** Candidate Order Ids */
+            candidate_order_ids: string[];
+            /** Candidates Sha256 */
+            candidates_sha256: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /** Case Version */
+            case_version: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            tool: components["schemas"]["ToolName"];
         };
         /** ConsentRecorded */
         ConsentRecorded: {
@@ -827,7 +872,7 @@ export interface components {
              */
             occurred_at: string;
             /** Payload */
-            payload: components["schemas"]["RunEventRunStateChanged"] | components["schemas"]["RunEventMessagePosted"] | components["schemas"]["RunEventToolCallRequested"] | components["schemas"]["RunEventToolCallFinished"] | components["schemas"]["RunEventProposalPresented"] | components["schemas"]["RunEventConsentRecorded"] | components["schemas"]["RunEventClarificationRequested"] | components["schemas"]["RunEventApprovalDecided"] | components["schemas"]["RunEventEscalationRequested"] | components["schemas"]["RunEventErrorRaised"] | components["schemas"]["RunEventExecutionChanged"] | components["schemas"]["RunEventReviewOutcome"] | components["schemas"]["RunEventRunStopped"] | components["schemas"]["RunEventInvestigationOutcome"];
+            payload: components["schemas"]["RunEventRunStateChanged"] | components["schemas"]["RunEventMessagePosted"] | components["schemas"]["RunEventToolCallRequested"] | components["schemas"]["RunEventToolCallFinished"] | components["schemas"]["RunEventProposalPresented"] | components["schemas"]["RunEventConsentRecorded"] | components["schemas"]["RunEventClarificationRequested"] | components["schemas"]["RunEventApprovalDecided"] | components["schemas"]["RunEventEscalationRequested"] | components["schemas"]["RunEventErrorRaised"] | components["schemas"]["RunEventExecutionChanged"] | components["schemas"]["RunEventReviewOutcome"] | components["schemas"]["RunEventRunStopped"] | components["schemas"]["RunEventInvestigationOutcome"] | components["schemas"]["RunEventTargetClarificationRequested"] | components["schemas"]["RunEventTargetReplyAccepted"];
             /**
              * Schema Version
              * @default policyops.run-event/v1
@@ -957,7 +1002,7 @@ export interface components {
          * InvestigationReason
          * @enum {string}
          */
-        InvestigationReason: "model_abstained" | "citation_recording_failed" | "rendered_answer_invalid" | "cited_decline" | "system_error";
+        InvestigationReason: "model_abstained" | "citation_recording_failed" | "rendered_answer_invalid" | "cited_decline" | "system_error" | "target_clarification_required" | "insufficient_information";
         /** ItemChangeLine */
         ItemChangeLine: {
             /** Item Id */
@@ -1627,7 +1672,7 @@ export interface components {
          * InvestigationReason
          * @enum {string}
          */
-        RunEventInvestigationReason: "model_abstained" | "citation_recording_failed" | "rendered_answer_invalid" | "cited_decline" | "system_error";
+        RunEventInvestigationReason: "model_abstained" | "citation_recording_failed" | "rendered_answer_invalid" | "cited_decline" | "system_error" | "target_clarification_required" | "insufficient_information";
         /** MessagePosted */
         RunEventMessagePosted: {
             /**
@@ -1795,6 +1840,34 @@ export interface components {
          * @enum {string}
          */
         RunEventStopReason: "usd_cap" | "call_cap" | "count_cap" | "input_tokens" | "active_time" | "tool_cap" | "retrieval_cap" | "invalid_cap" | "context_limit" | "overrun" | "contract_block" | "usage_unconfirmed";
+        /** TargetClarificationRequested */
+        RunEventTargetClarificationRequested: {
+            tool: components["schemas"]["RunEventToolName"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "investigation.target_clarification";
+        };
+        /** TargetReplyAccepted */
+        RunEventTargetReplyAccepted: {
+            /**
+             * Clarification Run Id
+             * Format: uuid
+             */
+            clarification_run_id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            tool: components["schemas"]["RunEventToolName"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "investigation.target_reply_accepted";
+        };
         /** ToolCallFinished */
         RunEventToolCallFinished: {
             /**
@@ -2006,6 +2079,36 @@ export interface components {
          * @enum {string}
          */
         StopReason: "usd_cap" | "call_cap" | "count_cap" | "input_tokens" | "active_time" | "tool_cap" | "retrieval_cap" | "invalid_cap" | "context_limit" | "overrun" | "contract_block" | "usage_unconfirmed";
+        /** TargetClarificationRequested */
+        TargetClarificationRequested: {
+            tool: components["schemas"]["ToolName"];
+            /**
+             * Type
+             * @default investigation.target_clarification
+             * @constant
+             */
+            type: "investigation.target_clarification";
+        };
+        /** TargetReplyAccepted */
+        TargetReplyAccepted: {
+            /**
+             * Clarification Run Id
+             * Format: uuid
+             */
+            clarification_run_id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            tool: components["schemas"]["ToolName"];
+            /**
+             * Type
+             * @default investigation.target_reply_accepted
+             * @constant
+             */
+            type: "investigation.target_reply_accepted";
+        };
         /** ToolCallFinished */
         ToolCallFinished: {
             /**
@@ -3478,6 +3581,229 @@ export interface operations {
             };
             /** @description A required service is unavailable: the identity provider, or (run start) no run runtime is installed. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_clarification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The principal_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session now belongs to another principal, the request is refused with 409 context_changed and not applied. */
+                "PolicyOps-Expected-Principal": string;
+                /** @description The workspace_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session's selected workspace is now another one (or none), the request is refused with 409 context_changed and not applied. */
+                "PolicyOps-Expected-Workspace": string;
+            };
+            path: {
+                case_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClarificationView"] | null;
+                };
+            };
+            /** @description Malformed or duplicate Content-Length, a request body that is not valid UTF-8, (on workspace routes) a missing PolicyOps-Expected-Principal or PolicyOps-Expected-Workspace header, or (on writes) a missing Idempotency-Key header. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No valid session (sign in again). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden: workspace not selected, no membership, role, CSRF token or Origin refused. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found in the selected workspace. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict: the session is no longer the expected principal or workspace (code context_changed: the request was not applied), stale version, refused status transition, Idempotency-Key reused for another request, an already active run, or an event position that is no longer retained. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request is not valid: malformed JSON, or a body, path, query or header value that fails validation (no input is echoed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unexpected failure (no internals are disclosed). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reply_to_clarification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The principal_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session now belongs to another principal, the request is refused with 409 context_changed and not applied. */
+                "PolicyOps-Expected-Principal": string;
+                /** @description The workspace_id from this client's GET /me, as one lowercase UUID. A refusal precondition, never a selector: if the session's selected workspace is now another one (or none), the request is refused with 409 context_changed and not applied. */
+                "PolicyOps-Expected-Workspace": string;
+                /** @description Client-chosen key, unique per intended write. A retry with the same key and request replays the original response; the same key with a different request is a 409. */
+                "Idempotency-Key": string;
+                /** @description The strong ETag of the case version this change is based on, for example "3". */
+                "If-Match": string;
+            };
+            path: {
+                case_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClarificationReplyIn"];
+            };
+        };
+        responses: {
+            /** @description Queued follow-up investigation. */
+            202: {
+                headers: {
+                    /** @description Strong ETag of the case version. */
+                    ETag?: string;
+                    /** @description Present and "true" when this is a replay of the original response. */
+                    "Idempotent-Replayed"?: "true";
+                    /** @description URL of the run. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description Malformed or duplicate Content-Length, a request body that is not valid UTF-8, (on workspace routes) a missing PolicyOps-Expected-Principal or PolicyOps-Expected-Workspace header, or (on writes) a missing Idempotency-Key header. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No valid session (sign in again). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden: workspace not selected, no membership, role, CSRF token or Origin refused. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found in the selected workspace. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict: the session is no longer the expected principal or workspace (code context_changed: the request was not applied), stale version, refused status transition, Idempotency-Key reused for another request, an already active run, or an event position that is no longer retained. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request is not valid: malformed JSON, or a body, path, query or header value that fails validation (no input is echoed). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A required precondition (If-Match) is missing. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unexpected failure (no internals are disclosed). */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

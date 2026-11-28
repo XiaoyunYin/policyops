@@ -74,5 +74,5 @@ def run_scripted(profile: Profile, case: Scenario, slot: Slot, tape: Tape, handl
         return replace(spec, executor=replace(executor, record_run=lambda _: (executor.providers(), observe)))
 
     # The locked scenario runner forwards the profile to the app builder, which also accepts v2 at runtime.
-    summary = profile.run_scripted(case, slot, tape, handler, profile=selected, bind_spec=bind)  # type: ignore[arg-type]
+    summary = profile.run_scripted(case, slot, tape, handler, profile=selected, bind_spec=bind)
     return summary, scenario_latency(profile, slot, tape, tools)

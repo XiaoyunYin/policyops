@@ -9,6 +9,7 @@ import { useSessionResource, useWriteEntries, useWriteLedger } from "../session/
 import { ErrorPanel, Status } from "../ui/feedback";
 import { getProposal, listCitations, listRuns, type InspectedProposal } from "./api";
 import { ActivityTimeline } from "./ActivityTimeline";
+import { ClarificationPanel } from "./ClarificationPanel";
 import type { EventEnvelope, Payload } from "./contracts";
 import { useRunObservation } from "./useRunObservation";
 import { RunOutcomeCard } from "./RunOutcomeCard";
@@ -90,6 +91,9 @@ function SelectedRun({ caseId, runId, citationId, me, onMessages }: {
     {observation.error !== null ? <ErrorPanel error={observation.error} onRetry={reload} /> : null}
     {activity === null && observation.error === null ? <Status label="Loading investigation activity…" /> : null}
     {activity !== null ? <RunOutcomeCard integrityError={observation.error?.kind === "malformed"} activity={activity} /> : null}
+    {activity?.run.state === "succeeded" && activity.latestInvestigation?.payload.type === "investigation.outcome"
+      && activity.latestInvestigation.payload.reason === "target_clarification_required"
+      && capabilities(me.roles).has("operateCases") ? <ClarificationPanel caseId={caseId} runId={runId} me={me} /> : null}
     {activity !== null ? <div className="workbench-grid"><div className="workbench-main">
       <ActivityTimeline activity={activity} />
       {proposalRef !== null ? <ProposalPanel key={`${proposalRef.proposal_id}:${String(proposalRef.proposal_version)}`}

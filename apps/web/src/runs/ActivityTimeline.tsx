@@ -11,6 +11,8 @@ export function activityLabel(item: ReplayItem): string {
     case "run.state_changed": return `Investigation ${p.current.replaceAll("_", " ")}`;
     case "case.message_posted": return p.source === "staff_note" ? "Internal staff note recorded" : "Conversation message recorded";
     case "investigation.outcome": return "Investigation outcome recorded";
+    case "investigation.target_clarification": return "Order clarification requested";
+    case "investigation.target_reply_accepted": return "Customer order selection recorded";
     case "run.stopped": return `Investigation stopped · ${p.details.reason.replaceAll("_", " ")}`;
     case "tool.requested": return `Requested ${p.tool.replaceAll("_", " ")}`;
     case "tool.finished": return `Tool ${p.outcome} · ${p.tool.replaceAll("_", " ")}`;

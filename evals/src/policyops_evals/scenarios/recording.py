@@ -1,4 +1,4 @@
-"""Bounded OpenAI Responses cassettes at the transport seam, before SDK normalization."""
+"""Bounded provider cassettes at the transport seam, before SDK normalization."""
 
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
@@ -13,8 +13,9 @@ from typing import Any, Literal
 from uuid import UUID, uuid5
 
 import httpx2
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from policyops.providers.contract import ENDPOINTS
 from policyops.providers.results import REQUEST_ID
 from policyops.providers.transport import MAX_RESPONSE_BYTES
 from policyops_contracts.retail import WRITE_TOOLS, ToolName
@@ -22,7 +23,9 @@ from policyops_contracts.retail import WRITE_TOOLS, ToolName
 
 MAX_BODY_BYTES = MAX_RESPONSE_BYTES
 MAX_EXCHANGES = 16  # a count and an inference for each of eight calls, with zero retries or repairs
+MAX_V2_EXCHANGES = 2 * MAX_EXCHANGES  # room for one count/create pair on each provably unbilled retry
 Phase = Literal["count", "create"]
+Wire = Literal["openai", "anthropic"]
 Secret = re.compile(
     r"""(?ix)
     (?:postgres(?:ql)?|mysql|redis)(?:\+[a-z0-9_-]+)?://[^\s"'<>\\]+
@@ -39,10 +42,11 @@ DECODER = json.JSONDecoder()
 CONSEQUENTIAL = frozenset(name.value for name in WRITE_TOOLS | {ToolName.TRANSFER_TO_HUMAN_AGENTS})
 
 
-def phase_of(request: httpx2.Request) -> Phase:
-    if request.url.path == "/v1/responses/input_tokens":
+def phase_of(request: httpx2.Request, wire: Wire = "openai") -> Phase:
+    endpoint = ENDPOINTS[wire]
+    if request.url.path == endpoint.count_path:
         return "count"
-    if request.url.path == "/v1/responses":
+    if request.url.path == endpoint.create_path:
         return "create"
     raise ValueError("unexpected scenario transport endpoint")
 
@@ -131,20 +135,25 @@ class Exchange(BaseModel):
     elapsed_ms: int | None = None
     slot_elapsed_ms: int | None = None
     complete: bool = False
+    # Existing tape receipts hash model_dump_json directly, including after reload.
+    wire: Wire = Field(default="openai", exclude_if=lambda value: value == "openai")
 
 
 class Tape:
     """One file per exchange. Persist the request before dispatch and replace it after reading the response."""
 
-    def __init__(self, directory: Path | None = None) -> None:
+    def __init__(self, directory: Path | None = None, *, max_exchanges: int = MAX_EXCHANGES) -> None:
+        if not 1 <= max_exchanges <= MAX_V2_EXCHANGES:
+            raise ValueError("invalid cassette exchange limit")
         self.directory = directory
+        self.max_exchanges = max_exchanges
         self.records: list[Exchange] = []
         self.started_at: float | None = None
         self.write_failed = False
         if directory is not None:
             directory.mkdir(parents=True, exist_ok=True)
             paths = sorted(directory.glob("[0-9][0-9].json"))
-            if len(paths) > MAX_EXCHANGES:
+            if len(paths) > self.max_exchanges:
                 raise ValueError("cassette exchange limit")
             for index, path in enumerate(paths):
                 if path.name != f"{index:02}.json" or path.stat().st_size > 12 * MAX_BODY_BYTES:
@@ -164,7 +173,7 @@ class Tape:
             raise
 
     def _save(self, exchange: Exchange) -> None:
-        if exchange.index >= MAX_EXCHANGES:
+        if exchange.index >= self.max_exchanges:
             raise ValueError("cassette exchange limit")
         if self.directory is not None:
             target = self.directory / f"{exchange.index:02}.json"
@@ -219,15 +228,17 @@ class _Capture(httpx2.AsyncByteStream):
 
 
 class Recorder(httpx2.AsyncBaseTransport):
-    def __init__(self, inner: httpx2.AsyncBaseTransport, tape: Tape, redactor: Redactor) -> None:
+    def __init__(self, inner: httpx2.AsyncBaseTransport, tape: Tape, redactor: Redactor,
+                 wire: Wire = "openai") -> None:
         self.inner, self.tape, self.redactor = inner, tape, redactor
+        self.wire = wire
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        phase = phase_of(request)
+        phase = phase_of(request, self.wire)
         canonical = self.redactor.body(await request.aread())
         attempt = sum(item.phase == "count" for item in self.tape.records) - int(phase == "create")
         exchange = Exchange(index=len(self.tape.records), attempt=attempt, phase=phase,
-                            request=canonical, request_sha256=digest(canonical))
+                            request=canonical, request_sha256=digest(canonical), wire=self.wire)
         self.tape.save(exchange)
         started = monotonic()
         try:
@@ -291,7 +302,7 @@ class ReplayMismatch(RuntimeError):
     pass
 
 
-def _replay_response_id(body: str, run_id: UUID) -> str:
+def _replay_response_id(body: str, run_id: UUID, wire: Wire = "openai") -> str:
     """Rebind the top-level billing identity without re-encoding model output."""
     start = body.lstrip()
     if not start.startswith("{"):
@@ -303,8 +314,9 @@ def _replay_response_id(body: str, run_id: UUID) -> str:
         except (ValueError, RecursionError):
             break
         if json.loads(field[1]) == "id" and isinstance(value, str) and REQUEST_ID.fullmatch(value):
-            replay_id = uuid5(run_id, f"openai-response:{value}")
-            return body[:field.end()] + f'"resp_{replay_id.hex}"' + body[end:]
+            kind, prefix = ("openai-response", "resp") if wire == "openai" else ("anthropic-message", "msg")
+            replay_id = uuid5(run_id, f"{kind}:{value}")
+            return body[:field.end()] + f'"{prefix}_{replay_id.hex}"' + body[end:]
         separator = JSON_COMMA.match(body, end)
         if separator is None:
             break
@@ -328,13 +340,17 @@ class Replay:
         else:
             item = self.records[self.index]
             body = self.redactor.body(request.content)
-            if body is None or phase_of(request) != item.phase or digest(body) != item.request_sha256:
+            try:
+                phase = phase_of(request, item.wire)
+            except ValueError:
+                phase = None
+            if body is None or phase != item.phase or digest(body) != item.request_sha256:
                 self.failure = "replay request digest mismatch"
             elif not item.complete or item.response is None or item.status is None:
                 self.failure = "recorded response is unavailable"
             else:
                 # The ledger settles each provider response ID once per workspace, across runs.
-                response = (_replay_response_id(item.response, self.run_id)
+                response = (_replay_response_id(item.response, self.run_id, item.wire)
                             if item.phase == "create" and item.status == 200 else item.response)
                 self.index += 1
                 return httpx2.Response(item.status, content=response.encode(),

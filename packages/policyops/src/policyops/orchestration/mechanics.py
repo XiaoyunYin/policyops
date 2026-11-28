@@ -230,8 +230,8 @@ def parse(result: ModelResult, *, names: dict[str, bool], retail: bool,
         if not retail:
             return Use(accepted, None, None, text_dropped=bool(text))
         try:
-            # The gateway converter remains strict. Only this benchmark/minimal
-            # parser passes it a reply with the accompanying text removed.
+            # Keep the gateway converter strict. Authorized callers of this parser
+            # pass it a validated single tool call with accompanying text removed.
             step = to_agent_step(result.model_copy(update={"text": None}) if drop_tool_text else result,
                                  detailed=detailed_tool_errors)
         except StepRefused as refused:

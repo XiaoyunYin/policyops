@@ -118,7 +118,23 @@ SCENARIO_IMPORTS = {
         "policyops.providers.canonical", "policyops.orchestration.investigation_prompt",
         "policyops.orchestration.minimal",
     },
-    "src/policyops_evals/scenarios/recording.py": {"policyops.providers.results", "policyops.providers.transport"},
+    "src/policyops_evals/scenarios/recording.py": {
+        "policyops.providers.contract", "policyops.providers.results", "policyops.providers.transport",
+    },
+    # C4 binds the workbench and receipt store, and normalizes provider wire responses for the frozen grader.
+    "src/policyops_evals/scenarios/c4.py": {
+        "policyops.orchestration", "policyops.persistence", "policyops.persistence.budget",
+        "policyops.persistence.database", "policyops.persistence.evaluation", "policyops.persistence.records",
+        "policyops.providers",
+    },
+    "src/policyops_evals/scenarios/grading_v2.py": {
+        "policyops.orchestration.investigation_prompt", "policyops.providers.canonical",
+    },
+    "tests/test_scenario_c4.py": {
+        "policyops.orchestration.investigation_prompt", "policyops.orchestration.mechanics",
+        "policyops.providers.results", "policyops.providers.serialize",
+    },
+    "tests/test_scenario_c4_pg.py": {"policyops.orchestration.profile"},
     "src/policyops_evals/scenarios/runtime.py": {
         # N3 composes the P1 profile through the same workbench entry point.
         "policyops.gateway.ports", "policyops.orchestration.profile",

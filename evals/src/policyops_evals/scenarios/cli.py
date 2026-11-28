@@ -54,6 +54,23 @@ def add_parser(group: argparse.ArgumentParser) -> None:
     smoke.add_argument("--allow-paid", action="store_true")
     smoke.set_defaults(handler=command_smoke)
 
+    c4 = commands.add_parser("c4", help="Paired v2 OpenAI and Anthropic development panel")
+    c4_commands = c4.add_subparsers(dest="c4_command", required=True)
+    c4_commands.add_parser("preflight").set_defaults(handler=command_c4)
+    for name in ("register", "run", "report", "smoke"):
+        command = c4_commands.add_parser(name)
+        for option in ("dsn-file", "manifests", "fixture-root", "policy-file", "out"):
+            command.add_argument(f"--{option}", type=Path, required=True)
+        if name in ("register", "smoke"):
+            command.add_argument("--workspace", type=UUID, required=True)
+        if name in ("run", "smoke"):
+            command.add_argument("--max-usd", type=Decimal, required=True,
+                                 help="USD available within the round-wide budget")
+            command.add_argument("--allow-paid", action="store_true")
+        if name == "smoke":
+            command.add_argument("--model", choices=("gpt-6-luna", "claude-haiku-5-5"), required=True)
+        command.set_defaults(handler=command_c4)
+
     registration = commands.add_parser("register", help="Register the frozen N2 study and save its receipt")
     run = commands.add_parser("run", help="Run a registered dev repeat")
     report = commands.add_parser("report", help="Summarize the two registered dev repeats offline")
@@ -130,6 +147,15 @@ def command_n8(args: argparse.Namespace) -> int:
         return run(args)
     except Exception as error:
         return _error("n8 " + args.n8_command, error)
+
+
+def command_c4(args: argparse.Namespace) -> int:
+    try:
+        from policyops_evals.scenarios.c4 import run
+
+        return run(args)
+    except Exception as error:
+        return _error("c4 " + args.c4_command, error)
 
 
 def command_n7(args: argparse.Namespace) -> int:
@@ -227,10 +253,11 @@ def _operator_profile(args: argparse.Namespace) -> Iterator[tuple[Profile, tuple
         yield Profile(engines["app"], engines["auth"], store, policy, tokenizer), redactions
 
 
-def _credential() -> str:
-    value = os.environ.get("OPENAI_API_KEY", "").strip()
+def _credential(*, provider: str = "openai") -> str:
+    keys = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+    value = os.environ.get(keys[provider], "").strip()
     if not value:
-        raise Refused("OpenAI credential missing")
+        raise Refused("OpenAI credential missing" if provider == "openai" else "Anthropic credential missing")
     return value
 
 

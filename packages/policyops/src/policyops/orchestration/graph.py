@@ -241,7 +241,7 @@ class InvestigationGraph:
                                       next_action=InvestigationAction(kind="finalize", answer=answer, call=marker))
         else:
             action = parse(result, names=names, retail=True, previous=state.previous_step,
-                           detailed_tool_errors=detailed)
+                           drop_tool_text=self.profile.typed_outcomes, detailed_tool_errors=detailed)
         if isinstance(action, Notice):
             notice = (RuntimeNotice(code=action.code) if action.argument_issue is None else
                       RuntimeNotice(code=action.code, argument_issue=action.argument_issue))

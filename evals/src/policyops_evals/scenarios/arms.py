@@ -12,7 +12,7 @@ from unittest.mock import patch
 from sqlalchemy import Engine
 
 from policyops.orchestration import investigation_prompt as prompt
-from policyops.orchestration.profile import InvestigationProfile
+from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2
 from policyops.providers.tokenizer import Tokenizer
 from policyops.providers.tool_diagnostics import NOTICE_TABLE
 from policyops.runtime.investigation import InvestigationExecutor
@@ -20,7 +20,7 @@ from policyops.runtime.spec import RuntimeSpec
 from policyops_contracts.conversation import PolicyContext
 from policyops_contracts.retrieval import canonical_sha256
 from policyops_evals.scenarios import Refused
-from policyops_evals.scenarios.runtime import scenario_spec
+from policyops_evals.scenarios.runtime import AgentModel, scenario_spec
 
 
 class Arm(StrEnum):
@@ -63,6 +63,8 @@ class Arm(StrEnum):
 _COMPOSITION = RLock()
 COMPARISON = (Arm.BASELINE, Arm.CANDIDATE)
 ABLATIONS = (Arm.WITHOUT_PROMPT, Arm.WITHOUT_BM25)
+C4_PROFILE = InvestigationProfileV2.TOOL_CONTRACT_V2
+C4_ARMS: tuple[AgentModel, AgentModel] = ("gpt-6-luna", "claude-haiku-5-5")
 
 
 def _all_terms(_: InvestigationProfile) -> str:

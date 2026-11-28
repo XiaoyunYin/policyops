@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import secrets
 import time
+from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
@@ -23,7 +24,7 @@ from policyops.domain.retail_rules import Allowed
 from policyops.domain.roles import Role
 from policyops.gateway.ports import GatewayScope, RetailPort
 from policyops.gateway.steps import StepResult
-from policyops.orchestration.profile import InvestigationProfile
+from policyops.orchestration.profile import InvestigationProfile, InvestigationVersion
 from policyops.persistence.database import transaction, workspace_transaction
 from policyops.persistence.records import Membership, NewCase, Principal
 import policyops.persistence.repositories as repo
@@ -54,7 +55,8 @@ from policyops_evals.retail_sim.store import Store
 from policyops_evals.scenarios import in_test_context
 from policyops_evals.scenarios.cases import Scenario
 from policyops_evals.scenarios.grading import grade
-from policyops_evals.scenarios.recording import Recorder, Redactor, Tape
+from policyops_evals.scenarios.grading_v2 import normalize
+from policyops_evals.scenarios.recording import Recorder, Redactor, Tape, Wire
 
 
 MODEL_CALLS = 8
@@ -67,17 +69,18 @@ SCOPE = RetrievalScope(corpus_key=POLICY_CORPUS)
 RETRIEVAL = RetrievalConfig(mode="lexical", max_chunks=2, max_evidence_tokens=512)
 SMOKE_CAP = Decimal("0.03")
 Handler = Callable[[httpx2.Request], httpx2.Response]
+AgentModel = Literal["gpt-6-luna", "claude-haiku-5-5"]
 type RetailSession = Callable[[Store, Slot, Scenario], AbstractContextManager[RetailClient]]
 
 
-def configuration(cache_mode: str = "none") -> Configuration:
+def configuration(cache_mode: str = "none", *, agent_model: AgentModel = "gpt-6-luna") -> Configuration:
     actors = dict(DEFAULT_ACTORS)
     for name in CHAT_ACTORS:
         actor = actors[name]
         if not isinstance(actor, ChatActor):
             raise TypeError("missing chat actor")
         actors[name] = replace(actor, max_input=10_000, max_output=1024)
-    actors["agent"] = ChatActor("agent", "gpt-6-luna", "low", cache_mode=cache_mode, max_input=10_000, max_output=1024)
+    actors["agent"] = ChatActor("agent", agent_model, "low", cache_mode=cache_mode, max_input=10_000, max_output=1024)
     config = Configuration(actors=actors, caps=Caps(run_calls=MODEL_CALLS, request_max_input=10_000,
                                                    request_max_output=1024, active_seconds=ACTIVE_SECONDS))
     worst = config.reservation("agent").worst_usd * MODEL_CALLS
@@ -88,13 +91,17 @@ def scenario_spec(*, env: str, engine: Engine, policy: PolicyContext, tokenizer:
                   retail: Callable[[GatewayScope], RetailPort], providers: Callable[[], Providers],
                   bindings: tuple[CaseCustomerBinding, ...] = (), clock: LeaseClock | None = None,
                   wall_clock: Clock | None = None,
-                  profile: InvestigationProfile = InvestigationProfile.BASELINE,
-                  cache_mode: str = "none") -> RuntimeSpec:
+                  profile: InvestigationVersion = InvestigationProfile.BASELINE,
+                  cache_mode: str = "none", agent_model: AgentModel = "gpt-6-luna",
+                  workspace_max_usd: Decimal | None = None) -> RuntimeSpec:
+    if agent_model != "gpt-6-luna" and not profile.typed_outcomes:
+        raise ValueError("the second scenario model requires tool-contract-v2")
     return build_investigation_spec(
-        env=env, engine=engine, configuration=configuration(cache_mode), policy=policy,
+        env=env, engine=engine, configuration=configuration(cache_mode, agent_model=agent_model), policy=policy,
         retrieval_scope=SCOPE, retrieval_config=RETRIEVAL, limits=LIMITS, max_steps=MAX_STEPS,
         bindings=bindings, fixture_sha256=FIXTURE_SHA256, retail=retail,
         providers=providers, tokenizer=tokenizer, clock=clock, wall_clock=wall_clock, profile=profile,
+        workspace_max_usd=workspace_max_usd,
     )
 
 
@@ -260,10 +267,12 @@ class Profile:
 
     def _run(self, scenario: Scenario, slot: Slot, tape: Tape, transport: Callable[[], httpx2.AsyncBaseTransport],
              *, env: str, credential: str, redactor: Redactor, expected_generation: UUID | None = None,
-             profile: InvestigationProfile = InvestigationProfile.BASELINE,
+             profile: InvestigationVersion = InvestigationProfile.BASELINE,
              bind_spec: Callable[[RuntimeSpec], RuntimeSpec] | None = None,
              observe_queue: Callable[[Worker], None] | None = None,
-             cache_mode: str = "none", retail_session: RetailSession = retail_client) -> Summary:
+             cache_mode: str = "none", agent_model: AgentModel = "gpt-6-luna",
+             workspace_max_usd: Decimal | None = None,
+             retail_session: RetailSession = retail_client) -> Summary:
         if env != "test" and in_test_context():
             raise ValueError("test scenarios require a mock provider transport")
         scenario.verify(self.retail.fixture.raw)
@@ -271,11 +280,13 @@ class Profile:
         stop, latency = self._capture(visible, slot, tape, transport, env=env, credential=credential,
                                       redactor=redactor, expected_generation=expected_generation, profile=profile,
                                       bind_spec=bind_spec, observe_queue=observe_queue, cache_mode=cache_mode,
+                                      agent_model=agent_model, workspace_max_usd=workspace_max_usd,
                                       open_retail=lambda: retail_session(self.retail, slot, scenario))
         accounting = usage(self.app, slot)
         complete = accounting.calls > 0 and accounting.calls == sum(
             item.phase == "create" and item.complete and item.response is not None for item in tape.records)
-        label, matched = grade(scenario, tape.records, stop, complete_capture=complete)
+        records = normalize(tape.records) if profile.typed_outcomes else tape.records
+        label, matched = grade(scenario, records, stop, complete_capture=complete)
         return Summary(label, matched, accounting.calls, accounting.settled, accounting.held, latency, stop)
 
     def run_local_capture(self, visible: CaseInput, slot: Slot, tape: Tape, handler: Handler, *,
@@ -314,33 +325,42 @@ class Profile:
                  *, env: str, credential: str, redactor: Redactor,
                  open_retail: Callable[[], AbstractContextManager[RetailClient]],
                  expected_generation: UUID | None = None,
-                 profile: InvestigationProfile = InvestigationProfile.BASELINE,
+                 profile: InvestigationVersion = InvestigationProfile.BASELINE,
                  bind_spec: Callable[[RuntimeSpec], RuntimeSpec] | None = None,
                  observe_queue: Callable[[Worker], None] | None = None, cache_mode: str = "none",
-                 mock_only: bool = False) -> tuple[str, int]:
+                 mock_only: bool = False, agent_model: AgentModel = "gpt-6-luna",
+                 workspace_max_usd: Decimal | None = None) -> tuple[str, int]:
         generation = self.corpus_generation(slot.workspace)
         if expected_generation is not None and generation != expected_generation:
             raise ValueError("registered policy generation changed")
+        selected_provider = configuration(cache_mode, agent_model=agent_model).reservation("agent").provider
+        wire: Wire
+        if selected_provider == "openai":
+            wire = "openai"
+        elif selected_provider == "anthropic" and profile.typed_outcomes:
+            wire = "anthropic"
+        else:
+            raise ValueError("unexpected scenario provider")
         wall, lease = SystemClock(), DatabaseLeaseClock()
         authorized = self._operator(slot, wall)
         binding = self._seed(visible, slot, lease)
 
         def recording_transport(provider: Provider) -> httpx2.AsyncBaseTransport:
-            if provider != "openai":
+            if provider != wire:
                 raise ValueError("unexpected scenario provider")
             inner = transport()
             if (mock_only or env == "test") and not isinstance(inner, httpx2.MockTransport):
                 raise ValueError("scripted scenarios require a mock provider transport")
-            return Recorder(inner, tape, redactor)
+            return Recorder(inner, tape, redactor, wire)
 
         def providers() -> Providers:
-            return Providers({"openai": SecretStr(credential)}, recording_transport)
+            return Providers({wire: SecretStr(credential)}, recording_transport)
 
         with open_retail() as client:
             spec = scenario_spec(
                 env=env, engine=self.app, policy=self.policy, bindings=(binding,), retail=lambda _: client,
                 providers=providers, tokenizer=self.tokenizer, clock=lease, wall_clock=wall, profile=profile,
-                cache_mode=cache_mode,
+                cache_mode=cache_mode, agent_model=agent_model, workspace_max_usd=workspace_max_usd,
             )
             if bind_spec is not None:
                 spec = bind_spec(spec)

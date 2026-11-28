@@ -17,16 +17,17 @@ liability, with bounded retries, at most one repair and one absolute deadline. T
 4. `begin_dispatch` itself enforces the admitted count, the bound fingerprint and the scope blocks. A refusal sends
    nothing. Only an attempt still `reserved` is released; a replay that was already dispatched or settled is left
    exactly as it is.
-5. After a grant, the attempt is **never** released:
+5. After a grant:
    - it is settled when the usage is known and priced;
+   - the unbilled-only policy releases the dollar hold on definite proof that the inference was unbilled;
    - otherwise it is marked unresolved, with a contract block and an allowlisted diagnostic when the evidence was
-     unpriceable;
-   - that also covers a local failure before the bytes left and a cancellation.
+     unpriceable. A timeout or cancellation after the grant without an invocation result keeps the hold.
 
 ## Bounds
 
 - **Retries:** a retryable failure (429, 5xx, 529, a timeout or a connection error) is retried as a **new** attempt,
   up to `retries_per_request` times per logical request. The wait honours Retry-After within the deadline.
+  The unbilled-only policy allows one retry and requires proof before making a new attempt.
 - **Repair:** an `invalid_output` gets at most one repair, a new logical request (and new attempts) whose retries
   are bounded the same way. This matches the T10 preflight factor `(1 + repairs) x (1 + retries)`.
 - **No fallback:** there is no model switch.
@@ -48,6 +49,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from email.utils import parsedate_to_datetime
 import math
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -65,6 +67,7 @@ from policyops.budget.ledger import (
     Ledger,
     RunBinding,
     Settlement,
+    UnbilledProof,
 )
 from policyops.budget.pricing import cost
 from policyops.persistence.database import TransactionOutcomeUnknown
@@ -105,12 +108,15 @@ class CallLimits:
     repairs: int = 1
     backoff_seconds: float = 1.0
     attempt_seconds: float = 60.0  # the absolute cap on one count or one request, stream included
+    retry_unbilled_only: bool = False
 
     def __post_init__(self) -> None:
         _count_limit(self.retries_per_request, 0, 3, "retries_per_request")
         _count_limit(self.repairs, 0, 1, "repairs")
         _seconds(self.backoff_seconds, 0.0, 60.0, "backoff_seconds")
         _seconds(self.attempt_seconds, 0.001, 60.0, "attempt_seconds")
+        if self.retry_unbilled_only and (self.retries_per_request > 1 or self.repairs):
+            raise ValueError("unbilled-only calls allow at most one retry and zero repairs")
 
 
 @dataclass(frozen=True)
@@ -202,7 +208,51 @@ def _count_deviation(invocation: Invocation, counted: int | None, percent: int, 
     return replace(invocation, evidence=evidence, result=result)
 
 
-def _settle_or_hold(ledger: Ledger, attempt_id: UUID, invocation: Invocation) -> AttemptFate:
+def _unbilled_proof(invocation: Invocation) -> UnbilledProof | None:
+    if invocation.result is not None or invocation.evidence is not None:
+        return None
+    if not invocation.sent:
+        return "transport_not_sent"
+    if invocation.status == 429 and invocation.error == "http_429":
+        return "http_429"
+    if invocation.status == 529 and invocation.error == "http_529":
+        return "http_529"
+    return None
+
+
+class _RetryAfterTransport(httpx2.AsyncBaseTransport):
+    """Preserve standard Retry-After values beyond the shared SDK adapter's numeric delay range."""
+
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
+        self.inner = inner
+        self.retry_after = 0.0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        response = await self.inner.handle_async_request(request)
+        if response.status_code in (429, 529):
+            for value in response.headers.get_list("retry-after"):
+                try:
+                    delay = float(value)
+                except ValueError:
+                    try:
+                        moment = parsedate_to_datetime(value)
+                        if moment.tzinfo is None:
+                            continue
+                        delay = moment.timestamp() - time.time()
+                    except (ValueError, OverflowError, OSError):
+                        continue
+                self.retry_after = max(self.retry_after, delay)
+        return response
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+def _account(ledger: Ledger, attempt_id: UUID, invocation: Invocation, *, unbilled_only: bool) -> AttemptFate:
+    proof = _unbilled_proof(invocation) if unbilled_only else None
+    if proof is not None:
+        ledger.release_unbilled(attempt_id, proof)
+        return "released"
     evidence = invocation.evidence
     if evidence is not None and evidence.usage is not None:
         ledger.settle(attempt_id, Settlement(evidence.usage, evidence.provider_request_id, evidence.block))
@@ -214,7 +264,7 @@ def _settle_or_hold(ledger: Ledger, attempt_id: UUID, invocation: Invocation) ->
     return "unresolved"
 
 
-def _finish_pending(ledger: Ledger, pending: _Pending | None) -> None:
+def _finish_pending(ledger: Ledger, pending: _Pending | None, limits: CallLimits) -> None:
     """Bookkeeping for an attempt interrupted by the deadline or a cancellation (outside the deadline scope)."""
     if pending is None:
         return
@@ -223,7 +273,8 @@ def _finish_pending(ledger: Ledger, pending: _Pending | None) -> None:
         record.cleanup_confirmed = False  # interrupted while a provider client was open: its close was not observed
     if pending.phase == "dispatched":
         if pending.invocation is not None:
-            record.fate = _settle_or_hold(ledger, record.attempt_id, pending.invocation)
+            record.fate = _account(ledger, record.attempt_id, pending.invocation,
+                                   unbilled_only=limits.retry_unbilled_only)
         else:
             ledger.mark_unresolved(record.attempt_id)
             record.fate = "unresolved"
@@ -323,6 +374,7 @@ async def _attempt(ledger: Ledger, providers: Providers, binding: Binding, key: 
     pending[0] = _Pending(record, "dispatched")
     cache_mode = ledger.configuration.actors[actor].cache_mode  # type: ignore[union-attr]
     invocation: Invocation
+    retry_after: _RetryAfterTransport | None = None
     try:
         if prepared.provider == "bedrock":
             from policyops.providers.bedrock import invoke as bedrock_invoke
@@ -334,7 +386,10 @@ async def _attempt(ledger: Ledger, providers: Providers, binding: Binding, key: 
                                                          providers.bedrock), deadline, limits)
         else:
             with provider_dispatch(prepared.provider, prepared.model):
-                invocation = await _capped(invoke(prepared, providers.transport(prepared.provider), credential,
+                transport = providers.transport(prepared.provider)
+                if limits.retry_unbilled_only:
+                    transport = retry_after = _RetryAfterTransport(transport)
+                invocation = await _capped(invoke(prepared, transport, credential,
                                                   cache_mode=cache_mode), deadline, limits)
     except _AttemptExpired:
         # Possibly sent and billed: the hold stays. Its close was never observed, so it is not claimed.
@@ -342,6 +397,8 @@ async def _attempt(ledger: Ledger, providers: Providers, binding: Binding, key: 
     except BaseException:
         provider_usage(provider=prepared.provider, model=prepared.model, outcome="error")
         raise
+    if retry_after is not None and retry_after.retry_after > (invocation.retry_after or 0):
+        invocation = replace(invocation, retry_after=retry_after.retry_after)
     record.cleanup_confirmed = invocation.cleanup_confirmed and record.cleanup_confirmed is not False
     config = ledger.configuration.actors[actor]
     invocation = _count_deviation(invocation, attempt.counted_input_tokens,
@@ -357,7 +414,7 @@ async def _attempt(ledger: Ledger, providers: Providers, binding: Binding, key: 
                        usd=cost(ledger.configuration.price(actor), usage).usd if usage is not None else None)
     pending[0] = _Pending(record, "dispatched", invocation)
     try:
-        record.fate = _settle_or_hold(ledger, attempt_id, invocation)
+        record.fate = _account(ledger, attempt_id, invocation, unbilled_only=limits.retry_unbilled_only)
     except Exception as error:
         record.reason = "accounting_unconfirmed"
         raise AccountingUnconfirmed(report) from error
@@ -384,6 +441,8 @@ async def _run(ledger: Ledger, providers: Providers, binding: Binding, key: UUID
                     providers.credentials.get(prepared.provider), SecretStr))):
             return CallReport(None, "contract_gap", f"no server credential for {prepared.provider}", report.attempts)
         for retry in range(1 + limits.retries_per_request):
+            if limits.retry_unbilled_only and retry and time.monotonic() >= deadline:
+                return CallReport(None, "deadline", "deadline", report.attempts)
             invocation = await _attempt(ledger, providers, binding, key, f"{operation}.r{repair}.a{retry}",
                                         prepared, actor, pending, report, deadline, limits)
             result = invocation.result
@@ -392,13 +451,14 @@ async def _run(ledger: Ledger, providers: Providers, binding: Binding, key: UUID
             if result is not None:
                 if result.outcome == "invalid_output" and repair < limits.repairs:
                     break  # one repair: a new logical request
-                status: Literal["result", "failed"] = "result"
-                return CallReport(result, status, result.reason_code, report.attempts)
-            if not _retryable(invocation) or retry == limits.retries_per_request:
+                return CallReport(result, "result", result.reason_code, report.attempts)
+            retryable = report.attempts[-1].fate == "released" if limits.retry_unbilled_only else _retryable(invocation)
+            if not retryable or retry == limits.retries_per_request:
                 return CallReport(None, "failed", invocation.error, report.attempts)
             wait = invocation.retry_after if invocation.retry_after is not None else limits.backoff_seconds
             if time.monotonic() + wait >= deadline:
-                return CallReport(None, "failed", "retry_after_beyond_deadline", report.attempts)
+                return CallReport(None, "deadline" if limits.retry_unbilled_only else "failed",
+                                  "retry_after_beyond_deadline", report.attempts)
             await asyncio.sleep(wait)
         request = _repair(request)
     return CallReport(None, "failed", "repair_exhausted", report.attempts)
@@ -426,10 +486,11 @@ async def _call(ledger: Ledger, providers: Providers, binding: Binding, invocati
         return CallReport(None, "deadline", "deadline_already_passed")
     pending: list[_Pending | None] = [None]
     report = CallReport(None, "failed", None)
+    limits = limits or CallLimits()
     try:
         async with asyncio.timeout_at(deadline):
             return await _run(ledger, providers, binding, invocation_key, operation, request, actor,
-                              limits or CallLimits(), float(deadline), pending, report,
+                              limits, float(deadline), pending, report,
                               detailed_tool_errors=detailed_tool_errors)
     except _Stop as stop:
         return stop.report
@@ -441,7 +502,7 @@ async def _call(ledger: Ledger, providers: Providers, binding: Binding, invocati
         if pending[0] is not None:
             pending[0].record.reason = "timeout"
         try:
-            _finish_pending(ledger, pending[0])
+            _finish_pending(ledger, pending[0], limits)
         except Exception as error:
             raise AccountingUnconfirmed(report) from error
         return CallReport(None, "deadline", "deadline", report.attempts)
@@ -449,7 +510,7 @@ async def _call(ledger: Ledger, providers: Providers, binding: Binding, invocati
         if pending[0] is not None:
             pending[0].record.reason = "cancelled"
         try:
-            _finish_pending(ledger, pending[0])
+            _finish_pending(ledger, pending[0], limits)
         except Exception as cleanup:
             primary.add_note(f"accounting unconfirmed: {type(cleanup).__name__}; reserved cost remains held")
         raise
@@ -457,7 +518,7 @@ async def _call(ledger: Ledger, providers: Providers, binding: Binding, invocati
         # Anything unexpected: the current attempt is still finished conservatively (unresolved after a grant,
         # released before one), then the error propagates.
         try:
-            _finish_pending(ledger, pending[0])
+            _finish_pending(ledger, pending[0], limits)
         except Exception as cleanup:
             primary.add_note(f"accounting cleanup also failed: {type(cleanup).__name__}")
         raise

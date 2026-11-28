@@ -1,9 +1,8 @@
 """The minimal agent's injected ports (T20), and its one explicit production model adapter.
 
-- `ModelPort`: one bounded model call. In production only `agent_model_port`, the existing T11 `call` with the fixed
-  `agent` actor, zero retries and zero repairs, the caller's explicit ledger, binding and providers factory. There is
-  no default and nothing is constructed implicitly: no client, key, count or provider request exists until a turn
-  calls it.
+- `ModelPort`: one bounded logical model call. The production `agent_model_port` uses T11 `call` with the fixed
+  `agent` actor, profile-gated retries, zero repairs, and the caller's explicit ledger, binding and providers factory.
+  No client, key, count or provider request exists until a turn calls it.
 - `ToolPort`: executes one accepted tool call and returns a `ToolResult` for exactly that call ID. Validation of a
   call is not authorization: retail writes stay behind the deterministic gateway and approval path, and fake tools
   are test fixtures.
@@ -29,12 +28,14 @@ from policyops.budget.ledger import (
     RunBinding,
     ScopeInactive,
 )
+from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2, InvestigationVersion
 from policyops.providers.calls import CallLimits, CallReport, Providers, call
 from policyops_contracts.conversation import AgentToolCall, KnowledgeResult, ToolResult
 from policyops_contracts.model import ModelRequest
 
 
 AGENT_LIMITS = CallLimits(retries_per_request=0, repairs=0, backoff_seconds=0.0)
+V2_AGENT_LIMITS = CallLimits(retries_per_request=1, repairs=0, backoff_seconds=0.0, retry_unbilled_only=True)
 
 
 class ModelPort(Protocol):
@@ -65,6 +66,7 @@ class _AgentModelPort:
     providers: Callable[[], Providers]
     actor_config_sha256: str
     detailed_tool_errors: bool = False
+    limits: CallLimits = AGENT_LIMITS
     test_only: bool = field(default=False, init=False)
 
     async def complete(self, request: ModelRequest, *, key: UUID, operation: str, deadline: float) -> CallReport:
@@ -72,7 +74,7 @@ class _AgentModelPort:
             return CallReport(None, "contract_gap", "actor_configuration_changed")
         try:
             return await call(self.ledger, self.providers(), self.binding, key, operation, request, "agent",
-                              deadline=deadline, limits=AGENT_LIMITS, detailed_tool_errors=self.detailed_tool_errors)
+                              deadline=deadline, limits=self.limits, detailed_tool_errors=self.detailed_tool_errors)
         except LedgerConflict:  # this key's attempt exists with another intent: no new key, no new attempt
             return CallReport(None, "failed", "ledger_conflict")
         except ScopeInactive:
@@ -80,14 +82,16 @@ class _AgentModelPort:
 
 
 def agent_model_port(ledger: Ledger, binding: Binding, providers: Callable[[], Providers], *,
-                     detailed_tool_errors: bool = False) -> ModelPort:
+                     detailed_tool_errors: bool = False,
+                     profile: InvestigationVersion = InvestigationProfile.BASELINE) -> ModelPort:
     if not isinstance(ledger, Ledger):
         raise TypeError("ledger must be a Ledger")
     if not isinstance(binding, RunBinding | OperationBinding | EvalBinding):
         raise TypeError("binding must be an explicit ledger binding")
     if not callable(providers):
         raise TypeError("providers must be a factory")
-    return _AgentModelPort(ledger, binding, providers, _actor_sha256(ledger), detailed_tool_errors)
+    limits = V2_AGENT_LIMITS if profile is InvestigationProfileV2.TOOL_CONTRACT_V2 else AGENT_LIMITS
+    return _AgentModelPort(ledger, binding, providers, _actor_sha256(ledger), detailed_tool_errors, limits)
 
 
 def is_agent_model_port(port: object) -> bool:

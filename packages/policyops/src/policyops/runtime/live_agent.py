@@ -90,6 +90,7 @@ def configuration() -> Configuration:
 
 
 def preflight(config: Configuration) -> Decimal:
+    """Bound every physical dispatch at its full reservation, including a v2 retry within the same ledger cap."""
     return config.caps.run_calls * config.reservation("agent").worst_usd
 
 

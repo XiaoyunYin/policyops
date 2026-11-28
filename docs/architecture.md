@@ -459,7 +459,8 @@ Dated compatibility smokes below are separate from [model-quality studies](evalu
     slot for good. Only the caller that makes that transition gets `DispatchGranted`. Every other caller gets
     `DispatchRefused` with a reason: the attempt is already past `reserved`, a scope is overrun, or the run is no
     longer active.
-  - `release` is allowed only from `reserved`. Nothing that may have been sent is ever released.
+  - `release` returns a `reserved` attempt's dollar hold and call slot. `release_unbilled` requires proof,
+    described in **Investigation retries**, and keeps the dispatched attempt's call slot consumed.
   - `mark_unresolved` keeps the conservative hold when usage is unknown, and never downgrades a settled attempt.
   - `settle` moves the hold to spent at the true cost. If the cost exceeds the reservation, the attempt and every
     scope it charges become `overrun`, which blocks new holds and dispatches there. Settlement is still recorded
@@ -624,7 +625,7 @@ price.
   - there is no model fallback;
   - one absolute deadline covers everything, with an absolute cap per count or request (60 s by default) that also
     stops a stream that keeps trickling bytes;
-  - after a dispatch grant, an attempt is never released;
+  - after a dispatch grant, the unbilled-only policy can release the dollar hold with definite proof;
   - only the caller that created an attempt touches it, so a duplicate or restarted caller changes nothing;
   - an unexpected exception after a grant still leaves the attempt unresolved;
   - a count or request client whose close could not be confirmed within its bound is listed in
@@ -640,6 +641,21 @@ price.
     composed runtime, not by an SDK timeout alone.
   - **Cancellation:** a provider may keep generating after a local cancel; the hold stays.
   - **Unimplemented modes:** the Anthropic positive cache modes and OpenAI 12h are refused, not implemented.
+
+### Investigation retries
+
+`tool-contract-v2` allows one additional ledgered inference attempt per logical model call. The first attempt must
+prove that the transport sent nothing or that the provider rejected the request with HTTP 429 or 529. The ledger
+records the proof on the released row and returns the dollar hold. Each attempt keeps its own stable ID and consumes
+its dispatch and count units. A post-send connection failure or a missing status without usage evidence leaves the
+attempt unresolved and stops the investigation. A Retry-After at or beyond the remaining deadline stops the
+investigation without sleeping. The historical profiles keep zero retries.
+
+The graph still counts one logical call, and the eight-attempt ledger cap includes every retry. With `L` logical
+calls, v2 preflight bounds physical attempts by `min(8, 2 × L)` and prices each at the actor's full reservation,
+including potential holds. A full workbench run therefore preflights at eight reservations, or USD 0.012096
+at the seeded Luna configuration. With one count and at most one inference exchange per attempt, the recorder's
+16-exchange limit covers the full run.
 
 ## Embedding foundation
 

@@ -12,8 +12,9 @@ An attempt is one accounted provider request; a retry is a new attempt. Its oper
   good. Only the call that makes this transition gets `DispatchGranted`. Any other call (a concurrent duplicate, or a
   replay in any later state) gets `DispatchRefused` and must not send anything. An attempt reserved earlier is also
   refused while any of its scopes is overrun or its run is no longer active; it stays `reserved` and may be released.
-- `release`: only a `reserved` attempt (never dispatched) can be released, which returns its hold and slot. A
-  dispatched attempt is never released: not by a timeout, a restart, a cancellation or a lost lease.
+- `release`: only a `reserved` attempt can use this transition, which returns its hold and call slot.
+- `release_unbilled`: after a dispatch grant, definitive evidence that the inference was unbilled returns its
+  dollar hold and records the proof as a diagnostic. The consumed dispatch and count units stay consumed.
 - `mark_unresolved`: moves dispatching → unresolved when usage is unknown (timeout, crash, missing usage). The
   conservative hold stays. On a settled attempt it is a no-op, so a known result is never downgraded.
 - `settle`: moves dispatching or unresolved → settled, with known usage.
@@ -245,14 +246,15 @@ class Intent:
 
 
 CountState = Literal["none", "claimed", "admitted", "rejected", "failed"]
+UnbilledProof = Literal["transport_not_sent", "http_429", "http_529"]
 DIAGNOSTIC_FIELDS = ("input_tokens", "cache_read", "cache_creation", "cache_creation_5m", "cache_creation_1h",
                      "cache_creation_30m", "cache_creation_12h", "output", "reasoning", "total")
 
 
 @dataclass(frozen=True)
 class Diagnostic:
-    """Token counts and reason codes kept for an attempt whose usage could not be priced. Allowlisted and small:
-    never content, exception text or provider response JSON."""
+    """Bounded reason codes and token counters for unpriceable usage or proof of an unbilled attempt.
+    The allowlist excludes content, exception text and provider response JSON."""
 
     codes: tuple[str, ...]
     counts: Mapping[str, int | None] = MappingProxyType({})
@@ -643,6 +645,24 @@ class Ledger:
             for scope in scopes:  # a consumed count unit is not returned
                 tx.update_scope(replace(scope, held_usd=scope.held_usd - attempt.intent.reserved_usd,
                                         calls_held=scope.calls_held - 1), now)
+            return released
+
+    def release_unbilled(self, attempt_id: UUID, proof: UnbilledProof) -> Attempt:
+        """Record the dispatch owner's proof before a new attempt can be reserved."""
+        if proof not in ("transport_not_sent", "http_429", "http_529"):
+            raise ValueError("definite unbilled inference proof is required")
+        diagnostic = Diagnostic((proof,))
+        with self.store.transaction() as tx:
+            scopes, attempt = self._lock(tx, attempt_id, self._refs(tx, attempt_id))
+            if attempt.state == "released" and attempt.diagnostic == diagnostic:
+                return attempt
+            if attempt.state != "dispatching":
+                raise IllegalTransition(f"a {attempt.state} attempt cannot record unbilled dispatch proof")
+            now = tx.now()
+            released = replace(attempt, state="released", diagnostic=diagnostic)
+            tx.update_attempt(released, now)
+            for scope in scopes:
+                tx.update_scope(replace(scope, held_usd=scope.held_usd - attempt.intent.reserved_usd), now)
             return released
 
     def mark_unresolved(self, attempt_id: UUID, *, block: str | None = None,

@@ -274,7 +274,8 @@ class InvestigationExecutor:
 
             providers = scoped_providers
         model = (self.test_model(ledger, RunBinding(context.run_id)) if self.test_model is not None else
-                 agent_model_port(ledger, RunBinding(context.run_id), providers, detailed_tool_errors=repaired))
+                 agent_model_port(ledger, RunBinding(context.run_id), providers, detailed_tool_errors=repaired,
+                                  profile=self.profile))
         retriever = Retriever(self.engine, context.workspace_id,
                               embeddings=EmbeddingStore(self.engine, context.workspace_id, env=self.env),
                               ledger=ledger, providers=self.providers, tokenizer=self.tokenizer, env=self.env,

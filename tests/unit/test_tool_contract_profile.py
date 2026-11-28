@@ -16,7 +16,7 @@ from policyops.orchestration import investigation_prompt as prompt
 from policyops.orchestration.adapters import GatewayToolPort
 from policyops.orchestration.mechanics import notice_text
 from policyops.orchestration.minimal import retail_catalog
-from policyops.orchestration.profile import InvestigationProfile
+from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2
 from policyops.persistence.customer_authentications import AuthenticationConflict
 from policyops.providers.calls import Providers
 from policyops.providers.results import UNKNOWN, Evidence, openai_result
@@ -117,6 +117,32 @@ def test_revision_adds_exactly_the_order_selection_bullet() -> None:
     assert REVISION.lexical_mode == PROFILE.lexical_mode == "bm25"
     assert prompt.catalog(REVISION).digest() == prompt.catalog(PROFILE).digest() == (
         "d2ca96be2c7b2cf1cf3183863df458dcc8c9f58f214ddbbca92ac1425146625f")
+
+
+def test_v2r1_decline_uses_the_same_grounding_contract() -> None:
+    previous = InvestigationProfileV2.TOOL_CONTRACT_V2
+    revised = InvestigationProfileV2.TOOL_CONTRACT_V2R1
+    old = {tool.name: tool for tool in prompt.catalog(previous).all_tools()}
+    new = {tool.name: tool for tool in prompt.catalog(revised).all_tools()}
+    assert new.keys() == old.keys()
+    assert [name for name in new if new[name] != old[name]] == [prompt.DECLINE]
+    assert new[prompt.DECLINE].read_only
+    policy_quote = "Only pending orders can be cancelled."
+    payload = {"text": "This delivered order cannot be cancelled.",
+               "citations": [{"step": 1, "evidence_id": "E1", "quote": policy_quote}]}
+    result = prompt.parse_answer(revised, prompt.DECLINE, json.dumps(payload))
+    assertion, = result.assertions
+    quote, = assertion.citations
+    assert assertion.policy_dependent
+    assert (quote.step, quote.evidence_id, quote.quote, quote.start, quote.end) == (
+        1, "E1", policy_quote, None, None)
+    with pytest.raises(ValueError):
+        prompt.parse_answer(previous, prompt.DECLINE, json.dumps(payload))
+    with pytest.raises(ValueError):
+        prompt.parse_answer(revised, prompt.DECLINE, json.dumps(payload | {"citations": []}))
+    with pytest.raises(ValueError):
+        prompt.parse_answer(revised, prompt.DECLINE,
+                            json.dumps(payload | {"citations": [{"step": 1, "evidence_id": "[E1]", "quote": "text"}]}))
 
 
 @pytest.mark.parametrize("configuration,parameters_key", [

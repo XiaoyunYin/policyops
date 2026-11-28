@@ -32,8 +32,10 @@ pytestmark = pytest.mark.postgres
 
 
 @pytest.mark.parametrize("reason", list(InvestigationReason))
+@pytest.mark.parametrize("selected", list(InvestigationProfileV2))
 def test_v2_scripted_outcomes(reason: InvestigationReason, dev_cases: dict[Stratum, Scenario],
-                             profile: tuple[Profile, World], monkeypatch: pytest.MonkeyPatch) -> None:
+                             profile: tuple[Profile, World], monkeypatch: pytest.MonkeyPatch,
+                             selected: InvestigationProfileV2) -> None:
     runtime, world = profile
     tape, slot = Tape(), Slot(world.ws, uuid4())
     recording_refusals = 0
@@ -96,6 +98,12 @@ def test_v2_scripted_outcomes(reason: InvestigationReason, dev_cases: dict[Strat
                 "reason": "insufficient_evidence", "detail": "untrusted model detail"})
         if reason is InvestigationReason.CITED_DECLINE:
             step["name"] = prompt.DECLINE
+            if selected is InvestigationProfileV2.TOOL_CONTRACT_V2R1:
+                assertion = answer["assertions"][0]
+                answer = {"text": assertion["text"], "citations": [
+                    {key: cite[key] for key in ("step", "evidence_id", "quote")}
+                    for cite in assertion["citations"]
+                ]}
         elif reason is InvestigationReason.RENDERED_ANSWER_INVALID:
             answer["assertions"] = [answer["assertions"][0] | {"text": "x" * 1800}] * 3
         # Replacing the quote while keeping incompatible offsets produces invalid_arguments in v2.
@@ -104,8 +112,7 @@ def test_v2_scripted_outcomes(reason: InvestigationReason, dev_cases: dict[Strat
         return step | {"arguments": json.dumps(answer)}
 
     summary, latency = run_scripted(runtime, scenario, slot, tape,
-                                    Script(runtime.tokenizer, reply, prefix=slot.id.hex),
-                                    selected=InvestigationProfileV2.TOOL_CONTRACT_V2)
+                                    Script(runtime.tokenizer, reply, prefix=slot.id.hex), selected=selected)
     assert summary.calls > 0 and len(tape.records) == 2 * summary.calls
     assert latency.inference["samples"] == latency.count["samples"] == summary.calls
     assert latency.tools_ms and latency.timestamps.first_model_call_at is not None

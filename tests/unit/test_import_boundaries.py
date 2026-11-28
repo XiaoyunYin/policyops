@@ -138,6 +138,14 @@ SCENARIO_IMPORTS = {
         "policyops.services.decisions", "policyops.services.execution", "policyops.services.proposal_views",
         "policyops.services.runs",
     },
+    "src/policyops_evals/scenarios/c1.py": {
+        "policyops.orchestration", "policyops.orchestration.profile", "policyops.persistence",
+        "policyops.persistence.budget", "policyops.persistence.database", "policyops.providers.canonical",
+    },
+    "src/policyops_evals/scenarios/c1_live.py": {
+        "policyops.orchestration", "policyops.orchestration.profile", "policyops.runtime",
+        "policyops.runtime.investigation",
+    },
     "tests/test_scenario_c2_pg.py": {
         "policyops.orchestration", "policyops.persistence", "policyops.persistence.database",
         "policyops.providers.calls", "policyops.runtime.clock", "policyops.runtime.review",

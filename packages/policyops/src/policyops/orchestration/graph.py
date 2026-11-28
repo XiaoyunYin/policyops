@@ -49,7 +49,6 @@ from policyops_contracts.conversation import (
     ToolResult,
 )
 from policyops_contracts.events import InvestigationReason
-from policyops_contracts.grounding import GroundedAnswer
 from policyops_contracts.model import ModelResult
 from policyops_contracts.proposal import EvidenceRef
 from policyops_contracts.retail import TOOL_KINDS, ToolKind, ToolName
@@ -246,7 +245,7 @@ class InvestigationGraph:
                                       name=finish.name, call_id=finish.call_id, arguments_json=finish.arguments_json)))
             else:
                 try:
-                    answer = GroundedAnswer.model_validate_json(finish.arguments_json)
+                    answer = prompt.parse_answer(self.profile, finish.name, finish.arguments_json)
                 except ValidationError as error:
                     action = Notice("invalid_arguments", argument_issue(finish.name, error) if detailed else None)
                 else:

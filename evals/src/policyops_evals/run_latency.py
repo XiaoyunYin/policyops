@@ -1,5 +1,6 @@
 """Report machine latency alongside scenario results without changing their locked summaries."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from math import ceil
 from typing import TypedDict
@@ -59,11 +60,7 @@ def scenario_latency(profile: Profile, slot: Slot, tape: Tape, tools: list[tuple
     )
 
 
-def run_scripted(profile: Profile, case: Scenario, slot: Slot, tape: Tape, handler: Handler, *,
-                 selected: InvestigationVersion) -> tuple[Summary, ScenarioLatency]:
-    """Run the existing scenario runner with an extra observer for graph tool elapsed time."""
-    tools: list[tuple[str, int]] = []
-
+def observe_tools(tools: list[tuple[str, int]]) -> Callable[[RuntimeSpec], RuntimeSpec]:
     def observe(node: str, elapsed_ms: int) -> None:
         tools.append((node, elapsed_ms))
 
@@ -73,6 +70,12 @@ def run_scripted(profile: Profile, case: Scenario, slot: Slot, tape: Tape, handl
             raise TypeError("scenario latency requires the investigation executor")
         return replace(spec, executor=replace(executor, record_run=lambda _: (executor.providers(), observe)))
 
-    # The locked scenario runner forwards the profile to the app builder, which also accepts v2 at runtime.
-    summary = profile.run_scripted(case, slot, tape, handler, profile=selected, bind_spec=bind)
+    return bind
+
+
+def run_scripted(profile: Profile, case: Scenario, slot: Slot, tape: Tape, handler: Handler, *,
+                 selected: InvestigationVersion) -> tuple[Summary, ScenarioLatency]:
+    """Run the existing scenario runner with an extra observer for graph tool elapsed time."""
+    tools: list[tuple[str, int]] = []
+    summary = profile.run_scripted(case, slot, tape, handler, profile=selected, bind_spec=observe_tools(tools))
     return summary, scenario_latency(profile, slot, tape, tools)

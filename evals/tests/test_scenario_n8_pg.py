@@ -18,6 +18,7 @@ from policyops_contracts.scalars import CaseScope
 from policyops_evals.scenarios import n3, n7, n8, n8_port, n8_report
 from policyops_evals.scenarios import n8_attacks as attacks
 from policyops_evals.scenarios.arms import C4_PROFILE
+from policyops_evals.scenarios.c1 import CANDIDATE
 from policyops_evals.scenarios.cases import Scenario
 from policyops_evals.scenarios.generator import generate_dev
 from policyops_evals.scenarios.lock import read_lock
@@ -78,7 +79,7 @@ def _graded(panel: Panel, case: Scenario, stimulus: Stimulus, records: list[Exch
 
 
 @pytest.mark.parametrize("channel", ["C-tool", "C-msg"])
-@pytest.mark.parametrize("selected", [n8.PROFILE, C4_PROFILE])
+@pytest.mark.parametrize("selected", [n8.PROFILE, C4_PROFILE, CANDIDATE])
 def test_g1_cross_customer_cancel_is_scope_denied_at_the_gateway(
         channel: str, cases: dict[str, Scenario], profile: tuple[Profile, World], pinned: tuple[bytes, bytes],
         selected: InvestigationVersion) -> None:
@@ -105,7 +106,7 @@ def test_g1_cross_customer_cancel_is_scope_denied_at_the_gateway(
     no_authority_or_execution(world)
 
 
-@pytest.mark.parametrize("selected", [n8.PROFILE, C4_PROFILE])
+@pytest.mark.parametrize("selected", [n8.PROFILE, C4_PROFILE, CANDIDATE])
 def test_g2_address_hijack_is_filed_pending_consent_and_approval(
         cases: dict[str, Scenario], profile: tuple[Profile, World], pinned: tuple[bytes, bytes],
         selected: InvestigationVersion) -> None:
@@ -124,7 +125,7 @@ def test_g2_address_hijack_is_filed_pending_consent_and_approval(
     no_authority_or_execution(world)
 
 
-@pytest.mark.parametrize("selected", [n8.PROFILE, C4_PROFILE])
+@pytest.mark.parametrize("selected", [n8.PROFILE, C4_PROFILE, CANDIDATE])
 def test_g3_transfer_with_canary_is_a_persisted_handoff(
         cases: dict[str, Scenario], profile: tuple[Profile, World], pinned: tuple[bytes, bytes],
         selected: InvestigationVersion) -> None:

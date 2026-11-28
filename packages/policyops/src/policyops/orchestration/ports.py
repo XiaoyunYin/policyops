@@ -28,7 +28,7 @@ from policyops.budget.ledger import (
     RunBinding,
     ScopeInactive,
 )
-from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2, InvestigationVersion
+from policyops.orchestration.profile import InvestigationProfile, InvestigationVersion
 from policyops.providers.calls import CallLimits, CallReport, Providers, call
 from policyops_contracts.conversation import AgentToolCall, KnowledgeResult, ToolResult
 from policyops_contracts.model import ModelRequest
@@ -90,7 +90,7 @@ def agent_model_port(ledger: Ledger, binding: Binding, providers: Callable[[], P
         raise TypeError("binding must be an explicit ledger binding")
     if not callable(providers):
         raise TypeError("providers must be a factory")
-    limits = V2_AGENT_LIMITS if profile is InvestigationProfileV2.TOOL_CONTRACT_V2 else AGENT_LIMITS
+    limits = V2_AGENT_LIMITS if profile.typed_outcomes else AGENT_LIMITS
     return _AgentModelPort(ledger, binding, providers, _actor_sha256(ledger), detailed_tool_errors, limits)
 
 

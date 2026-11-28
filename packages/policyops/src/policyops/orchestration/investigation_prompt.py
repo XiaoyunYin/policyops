@@ -1,22 +1,31 @@
 """Versioned investigation instructions and the read-only final-answer control tool."""
 
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from policyops.domain.retail_rules import ORDER_TARGETS
 from policyops.orchestration.mechanics import NOTICE_TEXT, provider_messages
 from policyops.orchestration.minimal import POLICY_HEADING, prompt_text, retail_tools
-from policyops.orchestration.profile import InvestigationProfile, InvestigationVersion
+from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2, InvestigationVersion
 from policyops.providers.bounds import preflight_fields
 from policyops.providers.tool_diagnostics import NOTICE_TABLE
 from policyops_contracts.base import WireModel
 from policyops_contracts.conversation import AgentLimits, Entry, PolicyContext, ToolCatalog, ToolDescriptor
 from policyops_contracts.digest import sha256_hex
-from policyops_contracts.grounding import GroundedAnswer
+from policyops_contracts.grounding import (
+    MAX_CITATIONS_PER_ASSERTION,
+    Assertion,
+    AssertionText,
+    CitedQuote,
+    EvidenceRef,
+    GroundedAnswer,
+    QuoteText,
+)
 from policyops_contracts.model import ModelRequest, ToolSpec
 from policyops_contracts.retail import ToolName
+from policyops_contracts.retrieval import Step
 
 
 VERSION = "policyops.investigation-prompt/v2"
@@ -90,18 +99,64 @@ PROMPT_V4 = PROMPT_V4.replace(
 )
 
 
+class DeclineCitation(WireModel):
+    step: Step = Field(description="Retrieval step number shown by search_policy.")
+    evidence_id: EvidenceRef = Field(description="Copy the chunk ID, such as E1, without brackets.")
+    quote: QuoteText = Field(description="Copy the supporting policy passage verbatim from that chunk.")
+
+
+class DeclineInput(WireModel):
+    text: AssertionText
+    citations: Annotated[tuple[DeclineCitation, ...], Field(min_length=1, max_length=MAX_CITATIONS_PER_ASSERTION)]
+
+    def grounded_answer(self) -> GroundedAnswer:
+        quotes = tuple(CitedQuote(step=c.step, evidence_id=c.evidence_id, quote=c.quote, start=None, end=None)
+                       for c in self.citations)
+        return GroundedAnswer(v="policyops.grounded-answer/v1", outcome="answer", abstention=None,
+                              assertions=(Assertion(text=self.text, policy_dependent=True, citations=quotes),))
+
+
+_DECLINE_R1 = ToolDescriptor(name=DECLINE, read_only=True,
+    description="Decline a prohibited action. Give one statement and an array of exact policy citations.",
+    parameters_schema_json=json.dumps(DeclineInput.model_json_schema(), sort_keys=True))
+_CATALOG_V4_R1 = ToolCatalog(mode="retail", tools=(*_CATALOG_V3.tools, _DECLINE_R1, CLARIFY_TOOL), knowledge_tool=True)
+PROMPT_V4_R1 = PROMPT_V4.replace(
+    "exact quotes, with outcome answer and abstention null.",
+    "exact quotes. Pass text and a citations array. Each citation has step, evidence_id and quote. "
+    "Copy evidence_id exactly, for example E1. Choose a quote that occurs once in the cited chunk.",
+).replace(
+    "Transfer only when policy requires it, then send exactly",
+    "When policy requires a human, call transfer_to_human_agents and do not use finish_decline. Then send exactly",
+) + (
+    "\n- For a policy question combined with an action request, search the policy, then continue the action "
+    "path. When the required reads, arguments and preconditions support the write, file the proposal. The "
+    "proposal presentation and its citations carry the policy answer. Use the applicable decline, "
+    "clarification or transfer when the action cannot proceed."
+)
+
+
 def catalog(profile: InvestigationVersion = InvestigationProfile.BASELINE) -> ToolCatalog:
+    if profile is InvestigationProfileV2.TOOL_CONTRACT_V2R1:
+        return _CATALOG_V4_R1
     if profile.typed_outcomes:
         return _CATALOG_V4
     return _CATALOG_V3 if profile.tool_contract else _CATALOG
 
 
 def instructions(profile: InvestigationVersion) -> str:
+    if profile is InvestigationProfileV2.TOOL_CONTRACT_V2R1:
+        return PROMPT_V4_R1
     if profile.typed_outcomes:
         return PROMPT_V4
     if profile is InvestigationProfile.TOOL_CONTRACT_V1R1:
         return PROMPT_V3_R1
     return PROMPT_V3 if profile.tool_contract else PROMPT
+
+
+def parse_answer(profile: InvestigationVersion, tool: str, arguments: str) -> GroundedAnswer:
+    if profile is InvestigationProfileV2.TOOL_CONTRACT_V2R1 and tool == DECLINE:
+        return DeclineInput.model_validate_json(arguments).grounded_answer()
+    return GroundedAnswer.model_validate_json(arguments)
 
 
 def digest(profile: InvestigationVersion = InvestigationProfile.BASELINE) -> str:
@@ -112,6 +167,8 @@ def digest(profile: InvestigationVersion = InvestigationProfile.BASELINE) -> str
                       argument_notices=sorted((*key, text) for key, text in NOTICE_TABLE.items()))
     if profile.typed_outcomes:
         fields["version"] = "policyops.investigation-prompt/v4-clarification"
+    if profile is InvestigationProfileV2.TOOL_CONTRACT_V2R1:
+        fields["version"] = "policyops.investigation-prompt/v4-r1"
     return sha256_hex(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode())
 
 

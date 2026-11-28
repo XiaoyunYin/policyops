@@ -92,25 +92,57 @@ def live_recording_root() -> Path | None:
     return tape_root(Path("/recordings"), ROOT)
 
 
-def summarize_live_agent(run_id: UUID) -> None:
+def summarize_live_agent(run_id: UUID | None, case_id: UUID | None = None) -> None:
+    from policyops.orchestration.investigation_prompt import digest
     from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2
-    from policyops.persistence import runs
+    from policyops.persistence import repositories, runs
     from policyops.persistence.database import workspace_transaction
     from policyops.runtime.investigation import graph_digest
-    from policyops.runtime.live_agent import configuration, timing
+    from policyops.runtime.live_agent import ORDER, case_binding, configuration, timing
     from policyops.runtime.live_recording import measurements
+    from policyops_contracts.retail import CancelPendingOrder
+    from policyops_contracts.scalars import CaseScope
 
     root = live_recording_root()
     if root is None:
         raise ValueError("transport recording overlay required")
     workspace = UUID(demo()["workspace_id"])
     with own_engine("policyops_app_runtime") as app, workspace_transaction(app, workspace) as connection:
-        run = runs.get_run(connection, run_id)
+        run = (runs.get_run(connection, run_id) if run_id is not None else
+               runs.latest_workbench_run(connection, case_id) if case_id is not None else None)
+        if case_id is not None:
+            scope = CaseScope(workspace_id=workspace, case_id=case_id)
+            if case_binding(connection, scope, workspace) is None:
+                raise ValueError("expected a seeded live case")
+            if run is None:
+                print(json.dumps({"case_id": str(case_id), "run_id": None, "state": "unstarted"}))
+                return
         if run is None:
             raise ValueError("unknown live run")
         times = timing(connection, run)
-    profiles = (InvestigationProfile.TOOL_CONTRACT_V1R1, InvestigationProfileV2.TOOL_CONTRACT_V2)
-    profile = next((item for item in profiles if graph_digest(item) == run.graph_sha256), None)
+        presented = repositories.presented_rows_of_run(connection, run.id)
+        expected = CancelPendingOrder(tool="cancel_pending_order", order_id=ORDER, reason="no longer needed")
+        proposal = (repositories.get_proposal(connection, presented[0].proposal_id, presented[0].proposal_version)
+                    if len(presented) == 1 else None)
+        exact = proposal is not None and proposal.action == expected
+        ledger = connection.execute(text(
+            "SELECT calls_consumed, spent_usd, held_usd, overrun OR contract_block IS NOT NULL "
+            "FROM app.budget_scopes WHERE run_id = :run"
+        ), {"run": run.id}).one_or_none()
+        retry_proofs = list(connection.execute(text("""
+            SELECT a.diagnostic->'codes'->>0 FROM app.usage_attempts a JOIN app.budget_scopes s
+            ON a.workspace_id = s.workspace_id AND a.scope_id = s.id
+            WHERE s.run_id = :run AND a.state = 'released'
+            AND a.diagnostic->'codes'->>0 IN ('transport_not_sent', 'http_429', 'http_529')
+        """), {"run": run.id}).scalars())
+        authority_rows = connection.execute(text("""
+            SELECT (SELECT count(*) FROM app.customer_consents WHERE run_id = :run)
+                 + (SELECT count(*) FROM app.approval_decisions WHERE run_id = :run)
+                 + (SELECT count(*) FROM app.tool_executions WHERE case_id = :case)
+        """), {"run": run.id, "case": run.case_id}).scalar_one()
+    profiles = (InvestigationProfile.TOOL_CONTRACT_V1R1, *InvestigationProfileV2)
+    profile = next((item for item in profiles if (graph_digest(item), digest(item))
+                    == (run.graph_sha256, run.prompt_sha256)), None)
     if profile is None:
         raise ValueError("run did not use a live-agent investigation graph")
     exchanges, tools = measurements(root, run.id)
@@ -118,7 +150,12 @@ def summarize_live_agent(run_id: UUID) -> None:
     def elapsed(at: datetime | None) -> int | None:
         return None if at is None else int((at - times.created_at).total_seconds() * 1000)
 
-    print(json.dumps({"run_id": str(run.id), "state": run.state, **times.model_dump(mode="json"),
+    print(json.dumps({"run_id": str(run.id), "case_id": str(run.case_id), "state": run.state,
+        "graph_sha256": run.graph_sha256, "prompt_sha256": run.prompt_sha256,
+        "exact_persisted_proposal": exact, "presented_proposals": len(presented), "authority_rows": authority_rows,
+        "calls": int(ledger[0]) if ledger else 0, "settled_usd": str(ledger[1]) if ledger else "0",
+        "held_usd": str(ledger[2]) if ledger else "0", "ledger_blocked": bool(ledger and ledger[3]),
+        "retry_proofs": retry_proofs, **times.model_dump(mode="json"),
         "profile": profile, "model": configuration().reservation("agent").model, "turn": 1,
         "first_model_exchange_at": exchanges[0].started_at.isoformat() if exchanges else None,
         "proposal_elapsed_ms": elapsed(times.proposal_persisted_at),
@@ -521,14 +558,16 @@ def main() -> int:
         "seed-demo": seed_demo, "api": api, "retail": retail, "worker": worker,
         "ingest-live-agent": partial(live_agent_seed, create_case=False),
         "seed-live-agent": partial(live_agent_seed, create_case=True),
-        "summarize-live-agent": lambda: summarize_live_agent(args.run),
+        "summarize-live-agent": lambda: summarize_live_agent(args.run, args.case),
     }
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=commands)
     parser.add_argument("--run", type=UUID)
+    parser.add_argument("--case", type=UUID)
     args = parser.parse_args()
-    if (args.run is not None) != (args.command == "summarize-live-agent"):
-        parser.error("--run is required for summarize-live-agent only")
+    selector_count = int(args.run is not None) + int(args.case is not None)
+    if selector_count != int(args.command == "summarize-live-agent"):
+        parser.error("supply exactly one of --run or --case for summarize-live-agent only")
     try:
         result = commands[args.command]()
         return int(result is False)

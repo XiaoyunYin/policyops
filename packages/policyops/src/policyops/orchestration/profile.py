@@ -35,6 +35,7 @@ class InvestigationProfileV2(StrEnum):
     """The new runtime profile has no historical lock registration."""
 
     TOOL_CONTRACT_V2 = "tool-contract-v2"
+    TOOL_CONTRACT_V2R1 = "tool-contract-v2r1"
 
     @property
     def tool_contract(self) -> bool:

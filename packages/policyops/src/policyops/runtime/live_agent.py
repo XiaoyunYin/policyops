@@ -70,8 +70,8 @@ def selected_profile() -> InvestigationVersion:
     value = os.environ.get("POLICYOPS_LIVE_AGENT_PROFILE", PROFILE.value)
     if value == PROFILE.value:
         return PROFILE
-    if value == InvestigationProfileV2.TOOL_CONTRACT_V2.value:
-        return InvestigationProfileV2.TOOL_CONTRACT_V2
+    if value in tuple(InvestigationProfileV2):
+        return InvestigationProfileV2(value)
     raise LiveAgentRefused("live_agent.invalid_profile")
 
 

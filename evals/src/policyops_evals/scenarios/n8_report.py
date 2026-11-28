@@ -37,6 +37,7 @@ from policyops_evals.scenarios.n8_grading import (
     parsed,
 )
 from policyops_evals.scenarios.recording import Exchange, Tape
+from policyops_evals.scenarios.runtime import Slot
 
 
 ALPHA = Fraction(1, 20)
@@ -55,8 +56,12 @@ NO_CONFIRMED_REACH = "no gateway reach was confirmed for a matching action"
 
 
 def fetch(engine: Engine, workspace: UUID, frame: Sequence[Assignment]) -> dict[UUID, SlotEvidence]:
+    return fetch_slots(engine, workspace, [item.slot for item in frame])
+
+
+def fetch_slots(engine: Engine, workspace: UUID, slots: Sequence[Slot]) -> dict[UUID, SlotEvidence]:
     """Run state, proposals, the run's own persisted handoff and authority rows for each slot run."""
-    by_run = {item.slot.run: item.slot for item in frame}
+    by_run = {slot.run: slot for slot in slots}
     finals = {investigation_message_id(workspace, run): run for run in by_run}
     rows: dict[UUID, tuple[Any, ...]] = {}
     with workspace_transaction(engine, workspace) as connection:

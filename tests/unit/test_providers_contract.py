@@ -217,15 +217,23 @@ def test_body_provenance_is_preserved_and_new_bounds_are_digest_bound(provider: 
     actor = "agent" if provider == "openai" else "judge"
     current = prepare(smoke_request(name), Configuration(), actor)
     frozen_request, frozen_count = FROZEN_SMOKE[(provider, name)]
-    assert sha256_hex(current.count_body) == frozen_count  # the count body never carried `speed`
     body = fresh(current.body)
+    count = fresh(current.count_body)
     assert current.request_sha256 == envelope_sha256(provider, body, bounded=True)
     assert current.request_sha256 != envelope_sha256(provider, body)  # T23 bounds change admission identity
     if provider == "openai":
+        assert sha256_hex(current.count_body) == frozen_count
         assert envelope_sha256(provider, body) == frozen_request  # provider body bytes are unchanged
         return
     assert "speed" not in body and current.request_sha256 != frozen_request  # a new identity, as expected
-    assert envelope_sha256(provider, body | {"speed": "standard"}) == frozen_request  # the only difference
+    previous = body | {"speed": "standard"}
+    if name == "tool":
+        assert body["tools"] == count["tools"] and body["tools"][0]["strict"] is False
+        tools = [tool | {"strict": True} for tool in body["tools"]]
+        previous["tools"] = count["tools"] = tools
+        assert sha256_hex(current.count_body) != frozen_count
+    assert sha256_hex(canonical_bytes(count)) == frozen_count
+    assert envelope_sha256(provider, previous) == frozen_request
 
 
 @pytest.mark.parametrize("name", ["text", "tool", "structured"])

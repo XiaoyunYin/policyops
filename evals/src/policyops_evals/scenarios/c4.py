@@ -21,7 +21,7 @@ from policyops.persistence.budget import EvalLedgerStore
 from policyops.persistence.database import workspace_transaction
 from policyops.persistence.evaluation import EvaluationRepository, environment_repository, registration_digest
 from policyops.persistence.records import EvaluationRun
-from policyops.providers import results
+from policyops.providers import results, serialize
 from policyops_contracts.events import EventEnvelope, InvestigationOutcome, InvestigationReason
 from policyops_contracts.policy import RETAIL_POLICY
 from policyops_contracts.stops import StopReason
@@ -66,9 +66,12 @@ class Assignment:
     scenario: Scenario
     model: AgentModel
 
-    def slot(self, workspace: UUID, *, smoke: bool = False) -> Slot:
+    def slot(self, workspace: UUID, *, smoke: bool = False, replaces: str | None = None) -> Slot:
         phase = "smoke" if smoke else "panel"
-        return Slot(workspace, uuid5(workspace, f"{KEY}/{phase}/{self.model}/{self.scenario.key}"))
+        name = f"{KEY}/{phase}/{self.model}/{self.scenario.key}"
+        if replaces is not None:
+            name += f"/replacement/{replaces}"
+        return Slot(workspace, uuid5(workspace, name))
 
 
 def assignments(cases: Sequence[Scenario]) -> tuple[Assignment, ...]:
@@ -115,6 +118,7 @@ def _binding(profile: Profile, workspace: UUID, generation: UUID, schedule: Sequ
         "code_sha256": {module.__name__: sha256(Path(module.__file__).read_bytes()).hexdigest()
                         for module in (graph, mechanics, grading, grading_v2, recording, results, runtime)
                         if module.__file__ is not None} | {"c4": sha256(Path(__file__).read_bytes()).hexdigest()},
+        "provider_wire_sha256": sha256(Path(serialize.__file__).read_bytes()).hexdigest(),
         "scoring": "descriptive paired correct terminal outcomes; failed and unavailable slots receive no credit",
         "stop": "one shot; stop globally on unknown ledger exposure, provider unavailability before admission, "
                 "recorder/infrastructure failure, or wrong persisted target; report all slots",
@@ -146,13 +150,63 @@ def _start_record(study_id: UUID, registration_sha256: str) -> EvaluationRun:
     return _record(study_id, "started", registration_digest(config), config)
 
 
+def _replacement(repo: EvaluationRepository, phase: Path, expected: str, binding: dict[str, Any]
+                 ) -> dict[str, Any]:
+    phase = study.private_root(phase)
+    panel = study.private_child(phase, "panel")
+    raw = read_bounded(study.private_child(panel, "registration.json"), ARTIFACT_LIMIT)
+    if sha256(raw).hexdigest() != expected:
+        raise Refused("C4 aborted registration digest changed")
+    document = json.loads(raw)
+    old = document["receipt"]["payload"]
+    receipt = study.validate_receipt(document["receipt"], old)
+    old_id = UUID(document["study_id"])
+    digest = receipt["sha256"]
+    registered = _record(old_id, "registration", digest, {"study": KEY})
+    immutable = set(binding) - {"provider_wire_sha256", "code_sha256", "output"}
+    raw_status = read_bounded(study.private_child(phase, "status.json"), ARTIFACT_LIMIT)
+    status = json.loads(raw_status)
+    if ("replacement" in old or any(old.get(key) != binding[key] for key in immutable)
+            or old["output"] != str(panel)
+            or {k: v for k, v in old["code_sha256"].items() if k != "c4"}
+            != {k: v for k, v in binding["code_sha256"].items() if k != "c4"}
+            or registration_digest(_read(panel, "manifest.json")) != binding["manifest_sha256"]
+            or {entry.name for entry in panel.iterdir()} != {"registration.json", "manifest.json"}
+            or status["state"] != "failed" or status["dry_run"] is not False or status["phase"] != "c4"
+            or status["registration_sha256"] != expected or "run" in status["steps"]):
+        raise Refused("C4 replacement requires the unchanged stopped smoke-only registration")
+    if (repo.run_configuration(registered.id) != {"study": KEY, "registration": receipt}
+            or repo.study_manifest(old_id) != digest
+            or repo.run_configuration(_start_record(old_id, digest).id) is not None):
+        raise Refused("C4 database does not verify the original registration and undispatched panel")
+    smokes = {}
+    for model in C4_ARMS:
+        name = f"smoke-{model}"
+        evidence = read_bounded(study.private_child(phase / "smokes", f"{name}.json"), ARTIFACT_LIMIT)
+        row = json.loads(evidence)
+        expected_exit = int(model == "claude-haiku-5-5")
+        slot_path = study.private_child(phase / "smokes", str(UUID(row["slot"])))
+        tape = Tape(slot_path, max_exchanges=MAX_V2_EXCHANGES) if slot_path.is_dir() else Tape()
+        verified = (_request_rejected(tape) if expected_exit else _credential_status(tape) == "accepted")
+        if (row["model"] != model or row["correct_terminal"] is not (expected_exit == 0)
+                or status["steps"][name]["exit_code"] != expected_exit or not verified):
+            raise Refused("C4 replacement smoke evidence changed")
+        smokes[model] = {"exit_code": expected_exit, "sha256": sha256(evidence).hexdigest()}
+    return {"aborted_registration_sha256": expected, "aborted_receipt_sha256": digest,
+            "aborted_status_sha256": sha256(raw_status).hexdigest(), "smokes": smokes,
+            "smokes_started": len(smokes), "panel_slots_started": 0, "prior_observations_in_primary": False}
+
+
 def _register(repo: EvaluationRepository, binding: dict[str, Any], root: Path,
               schedule: Sequence[Assignment]) -> None:
     digest = registration_digest(binding)
     if (root / "registration.json").exists():
         raise Refused("C4 output already registered")
     store = EvalLedgerStore(repo.engine, env="local")
-    study_id = store.ensure_study(f"{KEY}/{binding['workspace']}", digest,
+    key = f"{KEY}/{binding['workspace']}"
+    if "replacement" in binding:
+        key += f"/replacement/{binding['replacement']['aborted_registration_sha256']}"
+    study_id = store.ensure_study(key, digest,
                                   cap_usd=Decimal(preflight()["panel_usd"]),
                                   cap_calls=len(schedule) * runtime.MODEL_CALLS)
     record = _record(study_id, "registration", digest, {"study": KEY})
@@ -186,9 +240,23 @@ def _provider(model: AgentModel) -> str:
     return runtime.configuration(agent_model=model).reservation("agent").provider
 
 
-def _credential_accepted(tape: Tape) -> bool:
-    return any(item.phase == "create" and item.complete and item.status == 200
-               and isinstance(object_from(item.response).get("usage"), dict) for item in tape.records)
+def _credential_status(tape: Tape) -> str:
+    if any(item.phase == "create" and item.complete and item.status == 200
+           and isinstance(object_from(item.response).get("usage"), dict) for item in tape.records):
+        return "accepted"
+    if any(item.complete and item.status in {401, 403} for item in tape.records):
+        return "authentication_or_permission_rejected"
+    return "unverified"
+
+
+def _request_rejected(tape: Tape) -> bool:
+    for item in tape.records:
+        if item.wire == "anthropic" and item.complete and item.status == 400:
+            body = object_from(item.response)
+            error = body.get("error")
+            if body.get("type") == "error" and isinstance(error, dict) and error.get("type") == "invalid_request_error":
+                return True
+    return False
 
 
 def _observation(profile: Profile, a: Assignment, slot: Slot, tape: Tape, *,
@@ -225,6 +293,7 @@ def _observation(profile: Profile, a: Assignment, slot: Slot, tape: Tape, *,
     )
     captured_inference = any(record.phase == "create" and record.complete and record.status == 200
                              and record.response is not None for record in records)
+    credential = _credential_status(tape)
     return {"slot": str(slot.id), "case": a.scenario.key, "stratum": gold.stratum, "model": a.model,
             "status": "terminal" if terminal else ("interrupted" if run is not None else "unavailable"),
             "stop": stop, "typed_outcomes": reasons, "grade": asdict(grade),
@@ -235,7 +304,8 @@ def _observation(profile: Profile, a: Assignment, slot: Slot, tape: Tape, *,
             "capture_failure": capture_failed or tape.write_failed,
             "attempts": [asdict(attempt) for attempt in capture.attempts],
             "model_ms": [item.elapsed_ms for item in tape.records if item.phase == "create"],
-            "cost": asdict(account), "credential_accepted": _credential_accepted(tape)}
+            "cost": asdict(account), "credential_status": credential, "request_rejected": _request_rejected(tape),
+            "credential_accepted": None if credential == "unverified" else credential == "accepted"}
 
 
 def _tape(root: Path, slot: Slot) -> Tape:
@@ -244,10 +314,11 @@ def _tape(root: Path, slot: Slot) -> Tape:
 
 
 def _report(profile: Profile, workspace: UUID, schedule: Sequence[Assignment], root: Path,
-            digest: str) -> dict[str, Any]:
+            digest: str, replacement: dict[str, Any] | None = None) -> dict[str, Any]:
+    replaces = replacement["aborted_registration_sha256"] if replacement else None
     rows = []
     for a in schedule:
-        slot = a.slot(workspace)
+        slot = a.slot(workspace, replaces=replaces)
         try:
             tape = _tape(root, slot)
         except (ValueError, OSError):
@@ -274,17 +345,19 @@ def _report(profile: Profile, workspace: UUID, schedule: Sequence[Assignment], r
               "complete": closure == {"reason": "complete"}
               and all(r["status"] == "terminal" and not r["capture_failure"] for r in rows),
               "stop": closure, "by_stratum": by_stratum, "slots": rows}
+    if replacement is not None:
+        result["replacement"] = replacement
     _write(root, "report.json", result)
     return result
 
 
 def _smoke(args: argparse.Namespace, profile: Profile, redactions: tuple[str, ...], root: Path,
-           schedule: Sequence[Assignment]) -> int:
+           schedule: Sequence[Assignment], *, replaces: str | None = None) -> int:
     model: AgentModel = args.model
     bound = arm_caps()[model]
     _admit(args.max_usd, bound)
     chosen = next(a for a in schedule if a.model == model and a.scenario.gold.stratum == "cancel")
-    slot = chosen.slot(args.workspace, smoke=True)
+    slot = chosen.slot(args.workspace, smoke=True, replaces=replaces)
     with serial_lock(profile.app, slot.id) as check_lock:
         root.mkdir(parents=True, exist_ok=True)
         path = study.private_child(root, str(slot.id))
@@ -302,14 +375,27 @@ def _smoke(args: argparse.Namespace, profile: Profile, redactions: tuple[str, ..
     return int(not row["correct_terminal"] or not row["credential_accepted"])
 
 
+def _verify_replacement_smokes(root: Path, workspace: UUID, schedule: Sequence[Assignment], replaces: str) -> None:
+    smokes = study.private_child(root.parent, "smokes")
+    for model in C4_ARMS:
+        chosen = next(a for a in schedule if a.model == model and a.scenario.gold.stratum == "cancel")
+        slot = chosen.slot(workspace, smoke=True, replaces=replaces)
+        row = _read(smokes, f"smoke-{model}.json")
+        if (row["slot"] != str(slot.id) or row["model"] != model or row["correct_terminal"] is not True
+                or row["credential_accepted"] is not True or _credential_status(_tape(smokes, slot)) != "accepted"):
+            raise Refused("C4 replacement requires both successful replacement smokes")
+
+
 def _run_panel(args: argparse.Namespace, profile: Profile, redactions: tuple[str, ...], root: Path,
                repo: EvaluationRepository, study_id: UUID, schedule: Sequence[Assignment],
-               workspace: UUID, generation: UUID, digest: str) -> int:
+               workspace: UUID, generation: UUID, digest: str, *, replaces: str | None = None) -> int:
     record = _start_record(study_id, digest)
     if repo.run_configuration(record.id) is not None or study.private_child(root, "stop.json").exists():
         raise Refused("C4 execution has already started or closed")
-    if any(study.private_child(root, str(a.slot(workspace).id)).exists() for a in schedule):
+    if any(study.private_child(root, str(a.slot(workspace, replaces=replaces).id)).exists() for a in schedule):
         raise Refused("C4 output has an existing slot")
+    if replaces is not None:
+        _verify_replacement_smokes(root, workspace, schedule, replaces)
     reason = "infrastructure failure"
     try:
         _admit(args.max_usd, Decimal(preflight()["panel_usd"]))
@@ -327,7 +413,7 @@ def _run_panel(args: argparse.Namespace, profile: Profile, redactions: tuple[str
     caps = arm_caps()
     try:
         for item in schedule:
-            slot = item.slot(workspace)
+            slot = item.slot(workspace, replaces=replaces)
             reserved += caps[item.model]
             if reserved > args.max_usd:
                 reason = "aggregate cap"
@@ -364,33 +450,60 @@ def run(args: argparse.Namespace) -> int:
     root = study.private_root(args.out)
     schedule = assignments(n3.load_cases(args.manifests, n3.fixture_inputs(args.fixture_root), "dev"))
     with _operator_profile(args) as (profile, redactions):
-        if args.c4_command == "smoke":
+        linked_smoke = args.c4_command == "smoke" and args.registration_root is not None
+        if args.c4_command == "smoke" and (args.registration_root is None) != (args.registration_sha256 is None):
+            raise Refused("C4 linked smoke requires registration root and digest")
+        if args.c4_command == "smoke" and not linked_smoke:
             return _smoke(args, profile, redactions, root, schedule)
+        panel = study.private_root(args.registration_root) if linked_smoke else root
         if args.c4_command == "register":
             workspace = args.workspace
         else:
-            document = _read(root, "registration.json")
+            raw = read_bounded(study.private_child(panel, "registration.json"), ARTIFACT_LIMIT)
+            document = json.loads(raw)
             workspace = UUID(document["receipt"]["payload"]["workspace"])
+            if linked_smoke and (sha256(raw).hexdigest() != args.registration_sha256
+                                 or workspace != args.workspace or root != panel.parent / "smokes"):
+                raise Refused("C4 smoke does not match the registered replacement or output")
         generation = profile.corpus_generation(workspace)
-        binding = _binding(profile, workspace, generation, schedule, root)
+        binding = _binding(profile, workspace, generation, schedule, panel)
         with _repository() as repo:
             if args.c4_command == "register":
+                original = args.aborted_registration_root
+                expected = args.aborted_registration_sha256
+                if (original is None) != (expected is None):
+                    raise Refused("C4 replacement requires both aborted registration inputs")
+                if original is not None and expected is not None:
+                    original = study.private_root(original)
+                    if root.is_relative_to(original) or original.is_relative_to(root):
+                        raise Refused("C4 replacement requires a separate output directory")
+                    binding["replacement"] = _replacement(repo, original, expected, binding)
                 _register(repo, binding, root, schedule)
                 return 0
+            replacement = document["receipt"]["payload"].get("replacement")
+            replaces = None
+            if replacement is not None:
+                binding["replacement"] = replacement
+                replaces = replacement["aborted_registration_sha256"]
             receipt = study.validate_receipt(document["receipt"], binding)
             study_id = UUID(document["study_id"])
             digest = receipt["sha256"]
             record = _record(study_id, "registration", digest, {"study": KEY})
             if (repo.run_configuration(record.id) != {"study": KEY, "registration": receipt}
-                    or repo.study_manifest(study_id) != digest or _read(root, "manifest.json") != manifest(schedule)):
+                    or repo.study_manifest(study_id) != digest or _read(panel, "manifest.json") != manifest(schedule)):
                 raise Refused("C4 registration or manifest differs from its sealed inputs")
+            if linked_smoke:
+                if replaces is None:
+                    raise Refused("C4 linked smoke requires a replacement registration")
+                return _smoke(args, profile, redactions, root, schedule, replaces=replaces)
             with serial_lock(profile.app, study_id) as check_lock:
                 check_lock()
                 try:
                     status = (_run_panel(args, profile, redactions, root, repo, study_id, schedule,
-                                         workspace, generation, digest) if args.c4_command == "run" else 0)
+                                         workspace, generation, digest, replaces=replaces)
+                              if args.c4_command == "run" else 0)
                 finally:
                     check_lock()
-                    report = _report(profile, workspace, schedule, root, digest)
+                    report = _report(profile, workspace, schedule, root, digest, replacement)
                     print(json.dumps({k: v for k, v in report.items() if k != "slots"}), flush=True)
             return status or int(not report["complete"])

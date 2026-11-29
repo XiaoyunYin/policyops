@@ -63,18 +63,52 @@ def manifest() -> dict[str, Any]:
             "mechanism": "last typed finish and first consequential call on the tape, checked against durable state"}
 
 
+def _replacement(root: Path, expected: str, binding: dict[str, Any]) -> dict[str, Any]:
+    raw = sealed(study.private_child(root, "registration.json"), expected)
+    old = json.loads(raw)
+    fields = ("schema", "manifest_sha256", "profile", "graph_sha256", "prompt_sha256",
+              "selection_report_sha256", "network_path", "preflight")
+    if ("replacement" in old or old["compose_project"] == binding["compose_project"]
+            or any(old[field] != binding[field] for field in fields)):
+        raise Refused("C1 live replacement requires a new project and the original study binding")
+    sealed(study.private_child(root, "manifest.json"), binding["manifest_sha256"])
+    raw_report = read_bounded(study.private_child(root, "report.json"), 512 * 1024)
+    report = json.loads(raw_report)
+    numbered = list(range(1, SLOTS + 1))
+    started = [n for n in numbered if study.private_child(root, f"slot-{n:02}").is_dir()]
+    if (report["registration_sha256"] != expected or report["schema"] != KEY
+            or report["complete"] is not False or report["stop"] != "capture_missing_or_changed"
+            or report["scheduled"] != SLOTS or [row["slot"] for row in report["slots"]] != numbered
+            or not started or any(row["status"] != "unstarted" and row["slot"] not in started
+                                  for row in report["slots"])):
+        raise Refused("C1 live replacement requires the original stopped capture evidence")
+    # This was a separate live database. Conservatively carry its ingestion and every started slot.
+    exposure = INGEST_USD + len(started) * Decimal(binding["preflight"]["per_slot_usd"])
+    if Decimal(binding["prior_round_usd"]) < Decimal(old["prior_round_usd"]) + exposure:
+        raise Refused("C1 live replacement prior liability omits the aborted window allowance")
+    return {"aborted_registration_sha256": expected, "aborted_report_sha256": sha256(raw_report).hexdigest(),
+            "aborted_stop": report["stop"], "started": len(started), "unstarted": SLOTS - len(started),
+            "prior_liability_allowance_usd": str(exposure), "prior_observations_in_primary": False}
+
+
 def _registration(args: argparse.Namespace, root: Path) -> int:
     winner = selected_profile(args.selection_report, args.selection_sha256)
     prior = args.prior_round_usd
     if not prior.is_finite() or not 0 <= prior <= ROUND_CAP - Decimal(preflight()["worst_usd"]):
         raise Refused("C1 live preflight exceeds the remaining round cap")
     frame = canonical_bytes(manifest())
-    raw = canonical_bytes({"schema": KEY, "manifest_sha256": sha256(frame).hexdigest(),
-                           "profile": winner.value, "graph_sha256": graph_digest(winner),
-                           "prompt_sha256": investigation_prompt.digest(winner), "compose_project": args.project,
-                           "selection_report_sha256": args.selection_sha256, "prior_round_usd": str(prior),
-                           "network_path": args.network_path, "preflight": preflight(),
-                           "runner_sha256": sha256(Path(__file__).read_bytes()).hexdigest()})
+    binding = {"schema": KEY, "manifest_sha256": sha256(frame).hexdigest(),
+               "profile": winner.value, "graph_sha256": graph_digest(winner),
+               "prompt_sha256": investigation_prompt.digest(winner), "compose_project": args.project,
+               "selection_report_sha256": args.selection_sha256, "prior_round_usd": str(prior),
+               "network_path": args.network_path, "preflight": preflight(),
+               "runner_sha256": sha256(Path(__file__).read_bytes()).hexdigest()}
+    if args.aborted_registration_root is not None and args.aborted_registration_sha256 is not None:
+        original = study.private_root(args.aborted_registration_root)
+        if root.is_relative_to(original) or original.is_relative_to(root):
+            raise Refused("C1 live replacement requires a separate output directory")
+        binding["replacement"] = _replacement(original, args.aborted_registration_sha256, binding)
+    raw = canonical_bytes(binding)
     root.mkdir(parents=True, exist_ok=False)
     _write_new(root / "manifest.json", frame)
     _write_new(root / "registration.json", raw)
@@ -92,7 +126,8 @@ def _exchanges(capture: list[live_recording.Exchange]) -> list[Exchange]:
             attempt += 1
         elif prior_phase != "count":
             raise Refused("C1 live tape has a create without its count")
-        result.append(Exchange.model_validate(entry.model_dump() | {"index": index, "attempt": attempt}))
+        result.append(Exchange.model_validate(entry.model_dump(exclude={"started_at"})
+                                              | {"index": index, "attempt": attempt}))
         prior_phase = entry.phase
     return result
 
@@ -103,15 +138,23 @@ def _row(root: Path, tape_root: Path, number: int, registration: dict[str, Any])
     if not path.is_file():
         return {"slot": number, "status": "indeterminate" if directory.exists() else "unstarted",
                 "mechanism": "capture_unavailable", "exact": False}
-    info = json.loads(read_bounded(path, 64 * 1024))
+    try:
+        info = json.loads(read_bounded(path, 64 * 1024))
+    except (OSError, ValueError, Refused):
+        return {"slot": number, "status": "indeterminate", "mechanism": "capture_metadata_unreadable", "exact": False}
     row = {"slot": number, "case_id": str(UUID(info["case_id"])), "run_id": info["run_id"]}
     if info["state"] == "unstarted":
         return row | {"status": "unstarted", "mechanism": "browser_did_not_start_run", "exact": False}
     if any(info[key] != registration[key] for key in ("profile", "graph_sha256", "prompt_sha256")):
         return row | {"status": "indeterminate", "mechanism": "runtime_identity_changed", "exact": False}
     run_id = UUID(info["run_id"])
-    exchanges, tools = live_recording.measurements(tape_root, run_id)
-    records = _exchanges(exchanges)
+    try:
+        exchanges, tools = live_recording.measurements(tape_root, run_id)
+        records = _exchanges(exchanges)
+    except (OSError, ValueError, Refused):
+        return row | {"status": "indeterminate", "mechanism": "tape_invalid_or_changed", "exact": False}
+    if not records:
+        return row | {"status": "indeterminate", "mechanism": "tape_missing", "exact": False}
     reconciliation = reconcile_dispatches(records, info["calls"], info["retry_proofs"])
     observed = bool(reconciliation.reconciled and not reconciliation.provider_failure
                     and info["terminal_elapsed_ms"] is not None and reconciliation.attempts
@@ -159,14 +202,16 @@ def _read_registration(args: argparse.Namespace, root: Path) -> dict[str, Any]:
     return registration
 
 
+def _inspect(root: Path, tapes: Path, number: int, registration: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return _row(root, tapes, number, registration)
+    except (OSError, ValueError, TypeError, KeyError, ArithmeticError, Refused):
+        return {"slot": number, "status": "indeterminate", "mechanism": "capture_metadata_invalid", "exact": False}
+
+
 def _report(args: argparse.Namespace, root: Path, registration: dict[str, Any]) -> int:
     tapes = study.private_root(args.tapes)
-    rows = []
-    for number in range(1, SLOTS + 1):
-        try:
-            rows.append(_row(root, tapes, number, registration))
-        except (OSError, ValueError, KeyError, Refused):
-            rows.append({"slot": number, "status": "indeterminate", "mechanism": "capture_invalid", "exact": False})
+    rows = [_inspect(root, tapes, number, registration) for number in range(1, SLOTS + 1)]
     cases = [r["case_id"] for r in rows if "case_id" in r]
     runs = [r["run_id"] for r in rows if r.get("run_id")]
     reused = len(cases) != len(set(cases)) or len(runs) != len(set(runs))
@@ -176,6 +221,8 @@ def _report(args: argparse.Namespace, root: Path, registration: dict[str, Any]) 
               "scheduled": SLOTS, "complete": not stop and all(r["status"] == "observed" for r in rows),
               "stop": stop, "exact_proposals": sum(r["exact"] for r in rows) if not reused else None,
               "latency": latency(rows, HORIZON), "slots": rows}
+    if "replacement" in registration:
+        result["replacement"] = registration["replacement"]
     study.atomic_write(root / "report.json", canonical_bytes(result))
     print(json.dumps({k: v for k, v in result.items() if k != "slots"}))
     return int(not result["complete"])
@@ -194,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
     register.add_argument("--selection-sha256", required=True)
     register.add_argument("--prior-round-usd", type=Decimal, required=True)
     register.add_argument("--network-path", required=True)
+    register.add_argument("--aborted-registration-root", type=Path)
+    register.add_argument("--aborted-registration-sha256")
     report = commands.add_parser("report")
     report.add_argument("--stop")
     check = commands.add_parser("check-slot")
@@ -214,14 +263,19 @@ def main(argv: list[str] | None = None) -> int:
             print(sha256(raw).hexdigest())
             return 0
         if args.command == "register":
+            if (args.aborted_registration_root is None) != (args.aborted_registration_sha256 is None):
+                raise Refused("C1 live replacement requires both aborted registration inputs")
             return _registration(args, root)
         registration = _read_registration(args, root)
         if args.command == "check-slot":
-            row = _row(root, study.private_root(args.tapes), args.slot, registration)
+            row = _inspect(root, study.private_root(args.tapes), args.slot, registration)
             print(json.dumps({"status": row["status"], "mechanism": row["mechanism"]}))
             return int(row["status"] != "observed")
         return _report(args, root, registration)
-    except (OSError, ValueError, KeyError, Refused):
+    except Refused as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
         print("C1 live inputs or artifacts were refused.", file=sys.stderr)
         return 1
 

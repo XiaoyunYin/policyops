@@ -44,6 +44,7 @@ from policyops.orchestration.minimal import (
 )
 from policyops.orchestration.ports import agent_model_port
 from policyops.providers.calls import CallReport, Providers
+from policyops.providers.canonical import canonical_bytes, fresh
 from policyops.providers.serialize import prepare
 from policyops_contracts.conversation import (
     AgentLimits,
@@ -825,7 +826,15 @@ def test_protocol_v2_changes_config_identity_but_preserves_prompt_and_plain_requ
     assert built.config.digest() == built.agent.config_sha256 != config_sha256
     assert built.config.prompt_sha256 == prompt
     assert prompt_sha256(knowledge_tool=built.catalog.knowledge_tool) == prompt
-    assert [_body_sha256(request, PROVIDERS[label]) for request in built.model.requests] == bodies
+    if label == "luna":
+        assert [_body_sha256(request, LUNA) for request in built.model.requests] == bodies
+        return
+    for request, golden in zip(built.model.requests, bodies, strict=True):
+        body = fresh(prepare(request, HAIKU, "agent").body)
+        assert body["tools"] and all(tool["strict"] is False for tool in body["tools"])
+        # Recover the historical strict-tool wire shape to check every other byte against the original golden.
+        body["tools"] = [tool | {"strict": True} for tool in body["tools"]]
+        assert hashlib.sha256(canonical_bytes(body)).hexdigest() == golden
 
 
 @pytest.mark.parametrize("label", list(PROVIDERS))

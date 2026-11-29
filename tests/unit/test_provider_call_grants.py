@@ -156,6 +156,31 @@ def test_failure_codes_survive_calls_without_sensitive_values(phase: str, code: 
     assert len(transport.seen) == (1 if phase == "count" else 2)  # no implicit retries
 
 
+def test_anthropic_invalid_request_after_dispatch_holds_and_does_not_retry() -> None:
+    body = {"type": "error", "error": {"type": "invalid_request_error", "message": "Compiled grammar too large"}}
+    seen: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.url.path)
+        if request.url.path.endswith("/count_tokens"):
+            return httpx2.Response(200, json={"input_tokens": 900})
+        return httpx2.Response(400, json=body)
+
+    transport = httpx2.MockTransport(handler)
+    books = Books()
+    books.configuration = Configuration(actors={**books.configuration.actors,
+                                                "reranker": ChatActor("reranker", "claude-haiku-5-5", "low")})
+    providers = Providers({"anthropic": KEY}, lambda _: transport)
+    report = asyncio.run(calls.call(books, providers, RunBinding(uuid4()), uuid4(), "test",  # type: ignore[arg-type]
+        REQUEST, "reranker", deadline=time.monotonic() + 30,
+        limits=CallLimits(retries_per_request=1, repairs=0, retry_unbilled_only=True)))
+    assert report.status == "failed" and report.reason == "http_400"
+    (record,) = report.attempts
+    assert flags(record) == (True, True) and record.fate == "unresolved" and record.evidence is None
+    assert seen == ["/v1/messages/count_tokens", "/v1/messages"]
+    assert books.log[-1] == "mark_unresolved" and not {"settle", "release"} & set(books.log)
+
+
 def flags(record: AttemptRecord) -> tuple[bool, bool]:
     return record.count_granted, record.dispatch_granted
 

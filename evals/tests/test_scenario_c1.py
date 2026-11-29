@@ -295,3 +295,37 @@ def test_retained_half_b_tape_and_replacement() -> None:
     common = grading_v2.normalize(records)
     assert len(common) == len(records) and all(record.response is not None for record in common)
     assert [path.read_bytes() for path in paths] == raw
+
+
+def test_live_slot_capture_refusal_reports_bounded_reason(tmp_path: Path) -> None:
+    slot = tmp_path / "slot-01"
+    slot.mkdir()
+    (slot / "capture.json").write_bytes(b"private-test-value")
+    row = c1_live._inspect(tmp_path, tmp_path / "tapes", 1, {})
+    assert row == {"slot": 1, "status": "indeterminate", "mechanism": "capture_metadata_unreadable", "exact": False}
+
+
+def test_retained_live_slot_and_replacement(tmp_path: Path) -> None:
+    evidence = os.environ.get("POLICYOPS_C1_ABORTED_LIVE")
+    if evidence is None:
+        pytest.skip("set POLICYOPS_C1_ABORTED_LIVE to the retained live window")
+    root = Path(evidence)
+    raw = (root / "registration.json").read_bytes()
+    old = json.loads(raw)
+    row = c1_live._inspect(root, root / "tapes", 1, old)
+    assert row["exact"] and row["status"] == "observed" and row["mechanism"] == "persisted_exact_cancellation"
+    assert row["proposed_ms"] == 10_429 and row["terminal_ms"] == 10_472
+    assert len(row["attempts"]) == 5 and all(a["outcome"] == "response" for a in row["attempts"])
+    assert row["settled_usd"] == "0.00188740" and Decimal(row["held_usd"]) == 0
+    assert c1_live._inspect(root, tmp_path, 1, old)["mechanism"] == "tape_missing"
+
+    binding = old | {"compose_project": "replacement-offline-test", "prior_round_usd": "0.50000000"}
+    expected = "dc71e798fb344d6da5511d7d47572844a4eb419320f73e6644e5dea370d0e732"
+    disclosure = c1_live._replacement(root, expected, binding)
+    assert disclosure == {"aborted_registration_sha256": expected,
+                          "aborted_report_sha256": "243c5b8c66bf887ef385d4c28a24ee81323ee0902631d8441f5ac00dec1a7837",
+                          "aborted_stop": "capture_missing_or_changed", "started": 1, "unstarted": 15,
+                          "prior_liability_allowance_usd": "0.02209600", "prior_observations_in_primary": False}
+    with pytest.raises(Refused, match="prior liability"):
+        c1_live._replacement(root, expected, binding | {"prior_round_usd": old["prior_round_usd"]})
+    assert (root / "registration.json").read_bytes() == raw

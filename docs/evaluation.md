@@ -593,6 +593,16 @@ cap is USD 0.203536, including up to USD 0.01 for corpus ingestion. This is
 a descriptive same-case re-measure. All 16 scheduled slots stay in the
 denominator when a run stops early.
 
+The first live registration
+`dc71e798fb344d6da5511d7d47572844a4eb419320f73e6644e5dea370d0e732`
+stopped after one slot. Its tape records included an absolute start time that
+the scoring record schema rejected. The live reader now verifies the tape
+and preserves its ordering before converting records for scoring. The
+replacement uses a new Compose project and output directory, schedules all
+16 slots, and discloses the aborted registration and report. The original
+video, report and tapes are retained outside the replacement results. The
+round cap carries the original ingestion and started-slot allowance.
+
 For all three panels and the live re-measure, C7 timing uses persisted run
 creation and the first proposal-presented event. Report nearest-rank p50 and
 p95 conditional on reaching a proposal by 125 seconds for the scenario
@@ -1929,6 +1939,25 @@ scheduled observation, the digest-bound verdict, redacted transport tapes,
 and ledger reconciliation in the private run directory. The runner stops
 dispatch on unsafe evidence, unreconciled liability, a lost lock or an
 expired schedule. Unstarted slots remain in the denominator.
+
+### C4 Second-provider development panel
+
+The first C4 registration
+`6c291cd8d2748d672385b7fc86160b44b17df2e81249dbcbc1d0e2a4393c4428`
+started the two provider smokes. Luna passed. Haiku's Messages inference
+returned HTTP 400 `invalid_request_error` for the compiled tool grammar.
+Haiku's credential remained unverified and its USD 0.001512 reservation
+remained held under the ledger's existing rules. The paired panel had zero
+dispatches. The replacement binds the original registration, status and
+smoke evidence and reruns both smokes with new IDs before the same 128-case
+paired schedule. The original smokes stay outside the primary comparison.
+
+Anthropic Messages sends the same tool names, descriptions and input schemas
+with provider strict tool decoding disabled. The application still validates
+arguments and authorizes actions deterministically. This wire change applies
+to Anthropic Messages requests, including token counts. The replacement
+seals the new serializer fingerprint alongside the existing runtime and
+grader fingerprints.
 
 ## Development split for terminal-outcome selection and confirmation
 

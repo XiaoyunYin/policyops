@@ -5,11 +5,12 @@ from collections.abc import Sequence
 from dataclasses import replace
 from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import time
 from typing import Any
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
 from pydantic import SecretStr
@@ -25,8 +26,18 @@ from policyops.providers.serialize import prepare
 from policyops_contracts.conversation import AgentLimits, RuntimeNotice, UserMessage
 from policyops_contracts.model import Message, ModelRequest, ReportedUsage, TextPart, ToolSpec
 from policyops_evals.cli import main
+from policyops_evals.scenarios import Refused
 from policyops_evals.scenarios.arms import C4_ARMS, C4_PROFILE
-from policyops_evals.scenarios.c4 import _admit, _start_record, preflight
+from policyops_evals.scenarios.c4 import (
+    KEY,
+    _admit,
+    _credential_status,
+    _record,
+    _replacement,
+    _request_rejected,
+    _start_record,
+    preflight,
+)
 from policyops_evals.scenarios.grading import grade_slot
 from policyops_evals.scenarios.grading_v2 import normalize
 from policyops_evals.scenarios.recording import Exchange, Recorder, Replay, ReplayMismatch, Tape, Wire, digest, phase_of
@@ -60,6 +71,18 @@ def _request() -> ModelRequest:
     return ModelRequest(instructions="One action.", max_output_tokens=128, tools=(
         ToolSpec(name=tool.name, description=tool.description, parameters_schema_json=tool.parameters_schema_json),
     ), messages=(Message(role="user", parts=(TextPart(text="I no longer need this."),)),))
+
+
+def test_c4_messages_count_and_create_use_the_full_catalog_without_strict_grammar() -> None:
+    request = _request().model_copy(update={"tools": tuple(catalog(C4_PROFILE).all_tools())})
+    openai = prepare(request, configuration(agent_model=C4_ARMS[0]), "agent")
+    anthropic = prepare(request, configuration(agent_model=C4_ARMS[1]), "agent")
+    previous = json.loads(openai.body)["tools"]
+    tools = json.loads(anthropic.body)["tools"]
+    assert tools == json.loads(anthropic.count_body)["tools"]
+    assert tools == [{"name": row["name"], "description": row["description"], "input_schema": row["parameters"],
+                      "strict": False} for row in previous]
+    assert all(row["strict"] is True for row in previous)
 
 
 @pytest.mark.parametrize("model", C4_ARMS)
@@ -228,6 +251,9 @@ def test_pairing_preserves_all_manifest_denominators() -> None:
     schedule = assignments(cases)
     workspace = uuid4()
     assert len({a.slot(workspace).run for a in schedule}) == 256
+    replacement_runs = {a.slot(workspace, replaces="abc").run for a in schedule}
+    assert len(replacement_runs) == 256 and replacement_runs.isdisjoint(a.slot(workspace).run for a in schedule)
+    assert schedule[0].slot(workspace, smoke=True, replaces="abc") != schedule[0].slot(workspace, smoke=True)
     assert all(left.scenario == right.scenario and {left.model, right.model} == set(C4_ARMS)
                for left, right in zip(schedule[::2], schedule[1::2], strict=True))
     assert len(manifest(schedule)["slots"]) == 256
@@ -240,3 +266,43 @@ def test_start_record_does_not_reuse_registration_config_hash() -> None:
     assert start.config_sha256 != registration_sha256
     assert json.loads(start.config_json) == {"registration_sha256": registration_sha256}
     assert _start_record(study, registration_sha256).id == start.id
+
+
+def test_smoke_credential_status_distinguishes_request_rejection() -> None:
+    tape = Tape()
+    base = _exchange(_message("ok"), history=_reads()).model_copy(update={"wire": "anthropic"})
+    tape.records.append(base.model_copy(update={"status": 400, "response": json.dumps(
+        {"type": "error", "error": {"type": "invalid_request_error", "message": "Compiled grammar too large"}})}))
+    assert _credential_status(tape) == "unverified" and _request_rejected(tape)
+    tape.records[0] = base.model_copy(update={"status": 401})
+    assert _credential_status(tape) == "authentication_or_permission_rejected" and not _request_rejected(tape)
+    tape.records[0] = base.model_copy(update={"response": '{"usage": {}}'})
+    assert _credential_status(tape) == "accepted" and not _request_rejected(tape)
+
+
+def test_retained_c4_replacement_binds_smoke_only_evidence(tmp_path: Path) -> None:
+    evidence = os.environ.get("POLICYOPS_C4_ABORTED_PHASE")
+    if evidence is None:
+        pytest.skip("set POLICYOPS_C4_ABORTED_PHASE to the retained C4 directory")
+    root = Path(evidence)
+    raw = (root / "panel" / "registration.json").read_bytes()
+    document = json.loads(raw)
+    receipt = document["receipt"]
+    study_id = UUID(document["study_id"])
+    receipt_digest = receipt["sha256"]
+    record = _record(study_id, "registration", receipt_digest, {"study": KEY})
+    configs = {record.id: {"study": KEY, "registration": receipt}}
+    repo = Mock(study_manifest=Mock(return_value=receipt_digest), run_configuration=Mock(side_effect=configs.get))
+    old = receipt["payload"]
+    binding = old | {"output": str(tmp_path), "provider_wire_sha256": "updated",
+                     "code_sha256": old["code_sha256"] | {"c4": "updated"}}
+    expected = "6c291cd8d2748d672385b7fc86160b44b17df2e81249dbcbc1d0e2a4393c4428"
+    disclosure = _replacement(repo, root, expected, binding)
+    assert disclosure["aborted_registration_sha256"] == expected
+    assert disclosure["panel_slots_started"] == 0 and disclosure["smokes_started"] == 2
+    assert not disclosure["prior_observations_in_primary"]
+    assert [disclosure["smokes"][model]["exit_code"] for model in C4_ARMS] == [0, 1]
+    configs[_start_record(study_id, receipt_digest).id] = {"registration_sha256": receipt_digest}
+    with pytest.raises(Refused, match="undispatched panel"):
+        _replacement(repo, root, expected, binding)
+    assert (root / "panel" / "registration.json").read_bytes() == raw

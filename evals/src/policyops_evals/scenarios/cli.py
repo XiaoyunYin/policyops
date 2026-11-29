@@ -69,6 +69,11 @@ def add_parser(group: argparse.ArgumentParser) -> None:
             command.add_argument("--allow-paid", action="store_true")
         if name == "smoke":
             command.add_argument("--model", choices=("gpt-6-luna", "claude-haiku-5-5"), required=True)
+            command.add_argument("--registration-root", type=Path)
+            command.add_argument("--registration-sha256")
+        if name == "register":
+            command.add_argument("--aborted-registration-root", type=Path)
+            command.add_argument("--aborted-registration-sha256")
         command.set_defaults(handler=command_c4)
 
     registration = commands.add_parser("register", help="Register the frozen N2 study and save its receipt")

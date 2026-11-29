@@ -180,7 +180,7 @@ ANTHROPIC_TOOL_CHOICE: Mapping[str, Mapping[str, object]] = MappingProxyType({
 
 
 def _anthropic_body(request: ModelRequest, actor: ChatActor, tools: Mapping[str, CheckedSchema],
-                    output: CheckedSchema | None) -> dict[str, Any]:
+                    output: CheckedSchema | None, *, strict_tools: bool) -> dict[str, Any]:
     output_config: dict[str, Any] = {"effort": actor.effort}
     if output is not None:
         output_config["format"] = {"type": "json_schema", "schema": fresh(output.wire)}
@@ -193,8 +193,10 @@ def _anthropic_body(request: ModelRequest, actor: ChatActor, tools: Mapping[str,
         "service_tier": "standard_only", "stream": request.stream,
     }
     if request.tools:
+        # Messages can reject the combined grammar before inference. Local tool validation still applies.
         body["tools"] = [{"name": tool.name, "description": tool.description,
-                          "input_schema": fresh(tools[tool.name].wire), "strict": True} for tool in request.tools]
+                          "input_schema": fresh(tools[tool.name].wire), "strict": strict_tools}
+                         for tool in request.tools]
         body["tool_choice"] = dict(ANTHROPIC_TOOL_CHOICE[request.tool_choice])
     return body
 
@@ -219,7 +221,8 @@ def prepare(request: ModelRequest, configuration: Configuration, actor_name: str
     _check_history(request)
     tools, output = _schemas(request)
     endpoint = ENDPOINTS[provider]
-    body = (_openai_body if provider == "openai" else _anthropic_body)(request, actor, tools, output)
+    body = (_openai_body(request, actor, tools, output) if provider == "openai" else
+            _anthropic_body(request, actor, tools, output, strict_tools=provider != "anthropic"))
     if provider == "bedrock":
         if actor.model != "bedrock:us.anthropic.claude-haiku-5-5":
             raise ContractGap(bedrock_model_refusal(actor.model))

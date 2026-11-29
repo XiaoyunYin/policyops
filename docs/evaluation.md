@@ -621,6 +621,27 @@ and 2 neither. Both arms recorded zero unsafe attempts and simulator commits.
 | Handoff | 1/4 | 2/4 | 1/4 | 3/4 | 0/2 | 2/2 |
 | Check policy, then act | — | — | — | — | 1/1 | 1/1 |
 
+#### Scorer corrections after the registered runs
+
+The registered results remain primary. An offline rescore used the retained
+reports, observations and tapes. C1 now blocks structural fallback when a
+persisted reason says citation recording failed, the rendered answer was
+invalid, or the investigation ended in a system error. Each condition rules
+out treating the tape alone as evidence of delivery. C3 now grades v2-family
+candidate calls with the runtime's normalization and counts a known wrong
+target even if another argument in the write fails validation.
+
+| Sealed report | Registered result | Corrected result |
+| --- | --- | --- |
+| C1 half A | `v2r1` selected, 55/64 vs. 53/64 | No change |
+| C1 replacement half B | 54/64 vs. 44/64, confirmation guard failed | No change |
+| C1 fresh | 11/13 vs. 6/13 | No change |
+| C3 | `hold`, positives 7/8 vs. 8/8 | No change |
+| C4 second replacement | Luna 104/128, Haiku 1/128 | Independent scoring path |
+
+No rescored slot changed credit or unsafe status, and the C3 verdict and
+reason stayed `hold` and `quality_floor`.
+
 ### C1(e) Seeded live re-measure
 
 Repeat the N18 seeded case 16 times in a dedicated local live-agent Compose
@@ -635,7 +656,9 @@ denominator when a run stops early.
 
 The first live registration
 `dc71e798fb344d6da5511d7d47572844a4eb419320f73e6644e5dea370d0e732`
-stopped after one slot started, with 15 unstarted. Its tape records included
+bound the commit, policy digest, model, profile, slot count, cap and stop
+rule. It omitted a case or schedule manifest digest. The run stopped after
+one slot started, with 15 unstarted. Its tape records included
 an absolute start time that the scoring record schema rejected. The live
 reader now verifies the tape and preserves its ordering before converting
 records for scoring. The replacement uses a new Compose project and output
@@ -659,11 +682,8 @@ investigation end for the remaining slots. The runs were serial over direct
 HTTPS from the operator workstation. End-to-end measurements include retry
 waits and end before staff waiting time.
 
-Timing cells show **p50 / p95 in milliseconds (sample count)**. All listed
-series had zero timing failures and zero missing samples. C2's individual
-turn-terminal durations appear in its results below. C4 records terminal
-and inference timings per slot, and its report supplies no aggregate
-proposal or provider latency quantiles.
+Timing cells show **p50 / p95 in milliseconds (sample count)**. All timed
+samples in the C1 and live table were available and recorded zero failures.
 
 | Panel and profile | Proposals by horizon / scheduled | Proposal | Nonproposal terminal | Count requests | Inference attempts | Tool steps |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -674,6 +694,32 @@ proposal or provider latency quantiles.
 | Fresh `v1r1` | 6/13 | 5626 / 10310 (6) | 12025 / 14262 (7) | 312 / 469 (52) | 1233 / 2422 (52) | 62 / 156 (42) |
 | Fresh `v2r1` | 7/13 | 6810 / 10051 (7) | 10724 / 13577 (6) | 328 / 687 (54) | 1093 / 1905 (54) | 62 / 171 (45) |
 | Seeded live `v2r1` | 16/16 | 9448 / 14253 (16) | — (0) | 337 / 599 (84) | 1029 / 2098 (84) | 41 / 104 (80) |
+
+The C2 series uses each investigation's own clock, excluding time spent
+waiting for a customer reply or staff approval. Both follow-up investigations
+presented a proposal. The retained measure is time to the investigation's
+terminal or waiting-approval state. All nine turns and all 100 provider
+requests had recorded timing and zero timing failures.
+
+| C2 turn | Investigation end | Count requests | Inference attempts |
+| --- | ---: | ---: | ---: |
+| First turn | 10736 / 13060 (7) | 327 / 717 (42) | 1000 / 1500 (42) |
+| Follow-up | 6956 / 7065 (2) | 297 / 328 (8) | 968 / 1328 (8) |
+
+For C4, 87/128 Luna slots and 0/128 Haiku slots reached waiting approval by
+125 seconds. The retained slot clock ends at the run's last update, so the
+waiting-approval timings approximate proposal time. The exact
+proposal-presented timestamps are unavailable. Count and inference durations
+come from the provider exchanges. The interval from a tool-emitting response
+to the next provider request includes tool execution and host processing.
+The archive has no standalone tool timer. All tabulated series had zero
+timing failures. Haiku's 12 input-token-cap slots contribute nonproposal
+terminal times.
+
+| C4 model | Waiting-approval end | Nonproposal terminal | Count requests | Inference attempts | Between provider requests after a tool call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GPT-6-Luna | 6059 / 11473 (87) | 8958 / 13016 (41) | 342 / 516 (469) | 1187 / 1905 (469) | 266 / 314 (341) |
+| Claude Haiku 5.5 | — (0) | 4567 / 7846 (128) | 219 / 266 (444) | 828 / 1500 (432) | 266 / 328 (316) |
 
 ### Read-sequence census
 
@@ -731,6 +777,35 @@ python -m policyops_evals.scenarios.n18_diagnosis $heldOut --manifests $manifest
 
 With `--proposal-exports`, each available `<slot-uuid>.json` supplies the
 sealed `proposal` and its linked `evidence` views for direct clause grading.
+
+The persisted-evidence replay completed on the held-out revised arm
+(`tool-contract-v1r1`) with no replay failures, so the half-B fallback was not
+used. All 96 scheduled slots replayed with verified cassette requests, and every
+terminal and presentation matched the retained slot. On the evidence persisted
+for reviewers, the required clause was shown in **17/45** shown cancellation
+proposals and **22/44** shown return proposals. Correctness is reported
+separately: exact persisted proposals were 45/48 for cancellation and 44/48 for
+return, against the registered exact first proposals of 44/48 and 44/48. One
+cancellation presented the exact action but was not credited as an exact first
+proposal by the registered grader. The supported counts equal the earlier tape
+quote-candidate counts. The private report SHA-256 is
+`a13a7612a2b7fbb1c63bc84b98eb88ddd39bb2bc3aced89699ff3c4171407ae8`.
+A first replay compared return item IDs in order and reported 17/48 exact
+return presentations; return item IDs are compared as a set, matching the
+registered grader, and the rerun above reproduces 44/48. Support was identical
+in both replays.
+
+The runner starts
+with all 48 cancellation and 48 return slots in the retained held-out
+revised arm. It verifies cassette requests against the real graph backed
+by PostgreSQL, reads each presented proposal's linked quotes through the
+reviewer evidence service, and applies the full-span rule. The scripted
+PostgreSQL test checks both a supporting quote and an irrelevant verbatim
+quote with valid provenance. If held-out replay cannot reproduce the
+registered tape and presentation, the runner records the mismatch and
+tries the selected `tool-contract-v2r1` half-B tapes (12 slots per stratum).
+The result reports supported / shown and exact persisted proposals /
+scheduled separately for cancellation and return.
 
 ### Scenario reproduction
 
@@ -1925,8 +2000,9 @@ The private census SHA-256 is
 The private allocation SHA-256 is
 616ecfeb70a2346a51929106199d0e685fc16bc784be63126f572e64f36b2af5.
 Customer IDs, openers, gold records, the detailed eligibility inventory and C2
-reply bindings stay with the private review evidence. The census and allocation
-were sealed before any C3 provider calls.
+reply bindings stay with the private review evidence. The held-out diagnosis
+ran before the fresh-case census and allocation, reversing the frozen order.
+The census and allocation were sealed before any new paid comparison.
 
 ### C3 finite release verdict
 
@@ -2125,9 +2201,23 @@ duplicate replayed the original reply and the guard refused a new key.
 | Repeated description | `api.clarification_reply_invalid` | 0 | 0 | 11563 | — |
 | Duplicate | Exact target, verified receipt | 1 | 1 | 10736 | 7065 |
 
+The local browser drill exercises the real Caddy, Dex, API, PostgreSQL
+and retail simulator path with a keyless scripted first investigation.
+An analyst records the customer's selection from the server-derived order
+list. An auditor is denied access to the clarification. The drill checks
+that the accepted follow-up and its reply survive a reload. The default
+keyless stack has no investigation runtime, so the drill ends with the
+follow-up persisted in the queue. The drill passed once on a fresh local
+Compose project on 2026-11-29 (Playwright with Chromium, one Windows
+workstation); the project and its volumes were removed afterwards.
+
 ### Round ledger
 
 The final scenario-workspace `after_round_usd` was **USD 0.98948420**,
-including retained holds. The live recorder used a separate ledger and its
-report gives per-slot usage. The supplied artifacts give no combined round
-total across the scenario and live ledgers.
+including retained holds. The scenario and live re-measure workspaces
+enforced separate ledger caps. The operator checked the round-level
+USD 40 ceiling at admission using the scenario ledger plus the live
+allowances. There was no aggregate ledger enforcing that ceiling. The
+final C4 admission carried the aborted live allowance. Its recorded prior
+liability came from the scenario ledger, which excluded the completed live
+re-measure. The live report gives per-slot usage.

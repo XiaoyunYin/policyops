@@ -130,6 +130,20 @@ def test_scored_legacy_refusal_and_native_cited_decline_are_equivalent(panel: c1
         assert result["by_arm"][arm]["typed_terminal"] == {"scheduled": 1, "correct": 1}
 
 
+@pytest.mark.parametrize("reason", [None, InvestigationReason.CITATION_RECORDING_FAILED,
+                                   InvestigationReason.RENDERED_ANSWER_INVALID, InvestigationReason.SYSTEM_ERROR])
+def test_comparable_fallback_requires_no_persisted_answer_failure(reason: InvestigationReason | None) -> None:
+    case = replace(SCENARIOS[1], gold=REFUSAL)
+    history = _reads("delivered") + _delivered()
+    quote = {"step": 0, "evidence_id": "E1", "quote": QUOTE, "start": None, "end": None}
+    tape = [_exchange(_finish(quote=quote), history=history)]
+    assert grade_slot(case.gold, tape, stop="succeeded").structural
+    row = c1.assess(c1.Item(case, "delivered_refusal", c1.CANDIDATE), tape,
+                    panel="confirm", stop="succeeded", actions_exact=False, handoff=False,
+                    reasons={reason} if reason else set(), clarification=False, complete=True)
+    assert row["correct"] is (reason is None)
+
+
 @pytest.mark.parametrize("stratum", ["missing_reason", "multi_ambiguous"])
 def test_clarifications_share_the_primary_category_and_read_requirements(stratum: str) -> None:
     history = _reads()

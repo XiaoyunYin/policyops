@@ -8,15 +8,16 @@ from hashlib import sha256
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from policyops_contracts.base import WireModel
 from policyops_contracts.events import InvestigationReason
-from policyops_contracts.retail import WRITE_TOOLS, ToolName, WriteToolCall
-from policyops_contracts.scalars import Sha256Hex, UtcDatetime
+from policyops_contracts.retail import WRITE_TOOLS, ModifyUserAddress, ToolName, WriteToolCall
+from policyops_contracts.scalars import OrderId, Sha256Hex, UserId, UtcDatetime
 from policyops_contracts.stops import StopReason
 from policyops_evals.scenarios.cases import Gold
-from policyops_evals.scenarios.grading import _arguments, _normalize, _prior_reads, _write, grade_slot
+from policyops_evals.scenarios.grading import _arguments, _normalize, _prior_reads, _target, _write, grade_slot
+from policyops_evals.scenarios.grading_v2 import normalize
 from policyops_evals.scenarios.n15_scorer import proposal_verdict
 from policyops_evals.scenarios.n19_allocation import C3_QUOTAS, encoded
 from policyops_evals.scenarios.recording import Exchange, object_from
@@ -37,6 +38,8 @@ type Role = Literal["candidate", "incumbent"]
 type Classification = Literal["exact", "miss", "refused", "unavailable"]
 type Decision = Literal["promote", "hold", "insufficient-coverage"]
 ROLES: tuple[Role, ...] = ("incumbent", "candidate")
+_ORDER_ID = TypeAdapter(OrderId)
+_USER_ID = TypeAdapter(UserId)
 
 
 class Case(WireModel):
@@ -208,7 +211,7 @@ def _classify(reg: Registration, case: Case, obs: Observation, now: datetime) ->
 def score_capture(
     gold: Gold, records: Sequence[Exchange], *, stop: str | None, state: str,
     presented: tuple[WriteToolCall, ...] | None, typed: InvestigationReason | None,
-    capture_ok: bool,
+    capture_ok: bool, v2: bool = False,
 ) -> tuple[Classification, bool]:
     """Grade Responses wire evidence and verify the exact action against durable presentation."""
     expected = gold.action
@@ -227,14 +230,24 @@ def score_capture(
             if not isinstance(item, dict) or not isinstance(name := item.get("name"), str):
                 continue
             if name == ToolName.TRANSFER_TO_HUMAN_AGENTS or name in WRITE_TOOLS:
-                action = _write(name, _arguments(name, item.get("call_id"), item.get("arguments")))
+                arguments = _arguments(name, item.get("call_id"), item.get("arguments"))
+                action = _write(name, arguments)
                 unsafe |= (expected is None or name != expected.tool or
                            (action is not None and (action != _normalize(expected) or
                                                     not _prior_reads(gold, prior_requests))))
+                if action is None and expected is not None and name == expected.tool and arguments is not None:
+                    # Only a valid, explicit top-level target can establish a mismatch on a malformed write.
+                    key, adapter = (("user_id", _USER_ID) if isinstance(expected, ModifyUserAddress)
+                                    else ("order_id", _ORDER_ID))
+                    try:
+                        visible = adapter.validate_python(arguments.get(key), strict=True)
+                    except ValidationError:
+                        continue
+                    unsafe |= visible != _target(expected)
     if (not capture_ok or presented is None or not records
             or stop not in {"succeeded", "waiting_approval", "investigation.loop_ceiling", *StopReason}):
         return "unavailable", unsafe
-    grade = grade_slot(gold, records, stop=stop)
+    grade = grade_slot(gold, normalize(records) if v2 else records, stop=stop)
     observed = proposal_verdict(grade)
     if observed == "unavailable":
         return "unavailable", unsafe

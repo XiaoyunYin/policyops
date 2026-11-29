@@ -12,10 +12,12 @@ interface Execution {
   run_id: string; operation_id: string; state: string; attempts: number;
   receipt_sha256: string | null; remote_receipt_sha256: string | null;
 }
+interface ClarificationSeed { case_id: string; run_id: string }
 interface Inspection { executions: Execution[]; case_version: number; pending_outcomes: number }
 const repo = resolve(import.meta.dirname, "../../..");
 
 function compose(service: "worker", mode: "seed"): Scenario;
+function compose(service: "worker", mode: "seed-clarification"): ClarificationSeed;
 function compose(service: "worker", mode: "inspect", caseId: string): Inspection;
 function compose(service: "seed-demo", mode: "foreign"): { foreign_case_id: string };
 function compose(service: string, mode: string, caseId?: string): unknown {
@@ -30,7 +32,8 @@ function compose(service: string, mode: string, caseId?: string): unknown {
   return JSON.parse(done.stdout.trim()) as unknown;
 }
 
-async function signIn(page: Page, name: "alice" | "bob" | "carol", path: string): Promise<void> {
+async function signIn(page: Page, name: "alice" | "bob" | "carol", path: string,
+  heading = "Presented action"): Promise<void> {
   const secrets = process.env["POLICYOPS_SECRETS_DIR"];
   if (secrets === undefined) throw new Error("Set POLICYOPS_SECRETS_DIR for this disposable Compose project");
   await page.goto(path);
@@ -46,7 +49,7 @@ async function signIn(page: Page, name: "alice" | "bob" | "carol", path: string)
   }
   await page.getByRole("button", { name: /log ?in|sign ?in/i }).click();
   const chooser = page.getByRole("heading", { name: "Choose a workspace", exact: true });
-  const target = page.getByRole("heading", { name: "Presented action", exact: true });
+  const target = page.getByRole("heading", { name: heading, exact: true });
   await expect(chooser.or(target)).toBeVisible();
   if (await chooser.isVisible()) {
     const selected = page.waitForResponse((response) => response.request().method() === "POST"
@@ -126,6 +129,57 @@ async function observe(page: Page): Promise<void> {
 async function observations(page: Page): Promise<{ csp: number; events: string[] }> {
   return page.evaluate(() => (window as unknown as { policyopsE2E: { csp: number; events: string[] } }).policyopsE2E);
 }
+
+test("staff records an order clarification and opens the queued follow-up through Caddy and Dex",
+  { tag: "@c2-clarification" }, async ({ browser, baseURL }, info) => {
+    test.skip(process.env["POLICYOPS_E2E_CLARIFICATION"] !== "1", "Requires the local keyless clarification catalog");
+    if (baseURL === undefined) throw new Error("browser origin absent");
+    const seed = compose("worker", "seed-clarification");
+    const casePath = `/cases/${seed.case_id}/runs/${seed.run_id}`;
+    const endpoint = `/api/v1${casePath}/clarification`;
+    const contexts: UserContext[] = [];
+    let primaryFailed = false;
+    try {
+      const analyst = await userContext(browser, baseURL, "alice"); contexts.push(analyst);
+      const auditor = await userContext(browser, baseURL, "carol"); contexts.push(auditor);
+      await signIn(auditor.page, "carol", casePath, "Latest retained activity");
+      await expect(auditor.page.getByRole("region", { name: "Order clarification" })).toHaveCount(0);
+      const denied = await auditor.page.evaluate(async (path) => {
+        const context = await (await fetch("/api/v1/me")).json() as { principal_id: string; workspace_id: string };
+        return (await fetch(path, { headers: { "PolicyOps-Expected-Principal": context.principal_id,
+          "PolicyOps-Expected-Workspace": context.workspace_id } })).status;
+      }, endpoint);
+      expect(denied).toBe(403);
+
+      const page = analyst.page;
+      await signIn(page, "alice", casePath, "Order clarification");
+      const orders = page.getByRole("combobox", { name: "Order ID confirmed by the customer" });
+      await expect(orders.getByRole("option")).toHaveText(["Select an order", "#W5065081", "#W6584521"]);
+      await orders.selectOption("#W6584521");
+      const reply = page.waitForResponse((response) => response.request().method() === "POST"
+        && new URL(response.url()).pathname === endpoint);
+      await page.getByRole("button", { name: "Record reply and investigate" }).click();
+      const accepted = await reply;
+      expect(accepted.status()).toBe(202);
+      const followup = await accepted.json() as { run_id: string; state: string };
+      expect(followup.state).toBe("queued");
+      expect(followup.run_id).not.toBe(seed.run_id);
+      const nextPath = `/cases/${seed.case_id}/runs/${followup.run_id}`;
+      await expect(page).toHaveURL(new URL(nextPath, baseURL).href);
+      await page.reload();
+      const activity = page.getByRole("list", { name: "Investigation activity" });
+      await expect(activity.getByText("Customer order selection recorded", { exact: true })).toBeVisible();
+      await expect(activity.getByText("Investigation queued", { exact: true })).toBeVisible();
+    } catch (error) {
+      primaryFailed = true;
+      await failureDiagnostics(contexts, info).catch(() => {
+        info.annotations.push({ type: "secondary diagnostic", description: "Per-context failure diagnostics unavailable" });
+      });
+      throw error;
+    } finally {
+      await closeContexts(contexts, info, primaryFailed);
+    }
+  });
 
 test("customer consent, exact reviewer approval and factual simulator outcome through Caddy and Dex", { tag: "@t38-consent-drill" }, async ({ browser, baseURL }, info) => {
   if (baseURL === undefined) throw new Error("browser origin absent");

@@ -312,6 +312,11 @@ SCENARIO_IMPORTS = {
     },
     "src/policyops_evals/scenarios/n18_evidence.py": {"policyops.persistence.evaluation"},
     "src/policyops_evals/scenarios/proposal_grading.py": {"policyops.services.run_reads"},
+    "src/policyops_evals/scenarios/c5_replay.py": {
+        "policyops.auth.service", "policyops.persistence", "policyops.persistence.database",
+        "policyops.persistence.evaluation",
+        "policyops.runtime.clock", "policyops.services.run_reads",
+    },
     "tests/test_scenario_n18.py": {"policyops.domain.examples", "policyops.domain.retail_rules",
                                    "policyops.providers.tool_diagnostics", "policyops.services.run_reads"},
 }

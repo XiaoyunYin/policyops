@@ -163,7 +163,8 @@ def _observe(
                       row.request is not None and row.complete and row.status == 200 and row.response is not None
                       for row in records))
     classification, unsafe = score_capture(scenario.gold, records, stop=stop, state=state,
-                                           presented=presented, typed=typed, capture_ok=capture_ok)
+                                           presented=presented, typed=typed, capture_ok=capture_ok,
+                                           v2=version == CANDIDATE)
     return _row(registered, case, role, started_at, int((monotonic() - started) * 1000), account,
                 classification, unsafe=unsafe, stop=stop,
                 tape_sha256=sha256(b"\n".join(row.model_dump_json().encode() for row in tape.records)).hexdigest())

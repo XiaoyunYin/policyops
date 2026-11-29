@@ -570,6 +570,17 @@ the fresh check. The runner stops on budget refusal, unverifiable accounting,
 provider or recorder failure, unexpected authority or simulator effects,
 loss of runtime or corpus identity, or operator interruption.
 
+The original half-B registration
+`6afb061531dc1693eab5e26c25cdbabd1ceadddc5a238f975de4391a69acb8ce`
+stopped on a scoring adapter error while reading a compact cited decline.
+Eight slots started, with seven observed, one indeterminate and 120 unstarted.
+The original registration, report and tapes are retained and excluded from the
+replacement primary result. The replacement registers all 128 slots in a
+separate output directory with new case and run IDs. It binds the original
+registration and report digests and slot counts, the same half-A selection of
+`tool-contract-v2r1`, and the same manifest, order, primary metric and decision
+rules. The round ledger includes the original dispatches and reconciled holds.
+
 ### C1(e) Seeded live re-measure
 
 Repeat the N18 seeded case 16 times in a dedicated local live-agent Compose

@@ -1,16 +1,23 @@
 """Controls for the registered C1 decision and slot denominators."""
 
+from argparse import Namespace
+from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal
+from hashlib import sha256
 import json
+import os
+from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 
 from policyops_contracts.events import InvestigationReason
 from policyops_contracts.retail import HANDOFF_MESSAGE
-from policyops_evals.scenarios import c1, c1_live
+from policyops_evals.canonical import canonical_bytes
+from policyops_evals.scenarios import Refused, c1, c1_live, grading_v2
 from policyops_evals.scenarios.cases import SCENARIOS, OrderRead
 from policyops_evals.scenarios.grading import grade_slot
 from policyops_evals.scenarios.recording import Exchange
@@ -100,7 +107,11 @@ def test_scored_legacy_refusal_and_native_cited_decline_are_equivalent(panel: c1
         (c1.CANDIDATE, _call("finish_decline", {"text": "I can't cancel a delivered order.", "citations": [quote]})),
     ):
         item = c1.Item(case, "delivered_refusal", arm)
-        tape = [_exchange(reply, history=history)]
+        capture = _exchange(reply, history=history)
+        assert capture.response is not None
+        response = capture.response.replace('"status": "completed"', '"status": "completed", "temperature": 0.875', 1)
+        assert response != capture.response
+        tape = [capture.model_copy(update={"response": response})]
         candidate = c1.assess(item, tape, panel=panel, stop="succeeded", actions_exact=False, handoff=False,
                               reasons={InvestigationReason.CITED_DECLINE}, clarification=False, complete=True)
         assert candidate["typed_correct"] and candidate["correct"]
@@ -188,3 +199,99 @@ def test_preflight_charges_full_attempt_caps_and_live_ingest() -> None:
     assert Decimal(c1.preflight("confirm")["worst_usd"]) == Decimal("1.548288")
     assert Decimal(c1.preflight("fresh")["worst_usd"]) == Decimal("0.314496")
     assert Decimal(c1_live.preflight()["worst_usd"]) == Decimal("0.203536")
+
+
+@pytest.mark.parametrize("failure", ["execute", "observe", "preflight"])
+def test_execution_failure_writes_safe_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str,
+) -> None:
+    workspace = UUID(int=1)
+    items = [c1.Item(SCENARIOS[1], "delivered_refusal", arm) for arm in (c1.CANDIDATE, c1.LEGACY)]
+    binding = {"policy_generation": str(UUID(int=2)), "preflight": c1.preflight("confirm")}
+    registration = canonical_bytes(binding)
+    (tmp_path / "registration.json").write_bytes(registration)
+    args = Namespace(workspace=workspace, registration_sha256=sha256(registration).hexdigest(),
+                     prior_round_usd=Decimal("0"), panel="confirm", network_path="offline test")
+    profile = Mock()
+    if failure == "execute":
+        profile._run.side_effect = RuntimeError("offline secret in diagnostic")
+    observe = Mock(return_value={"status": "observed", "correct": True})
+    if failure == "observe":
+        observe.side_effect = TypeError("Object of type Decimal is not JSON serializable")
+    credential = Mock(return_value="offline secret")
+    if failure == "preflight":
+        credential.side_effect = OSError(13, "offline secret")
+    monkeypatch.setattr(c1, "_credential", credential)
+    monkeypatch.setattr(c1, "_observe", observe)
+    monkeypatch.setattr(c1, "serial_lock", lambda *_: nullcontext(lambda: None))
+    monkeypatch.setattr(c1, "workspace_transaction", lambda *_: nullcontext(None))
+    monkeypatch.setattr("policyops_evals.scenarios.c1.repositories.get_case", lambda *_: None)
+    monkeypatch.setattr(c1, "workspace_liability", lambda *_: Decimal("0"))
+
+    assert c1._execute(args, profile, (), items, tmp_path, binding) == 1
+    report = json.loads((tmp_path / "report.json").read_bytes())
+    logged = capsys.readouterr().err
+    assert "offline secret" not in logged
+    assert report["stop"] == "runtime_error"
+    row = report["slots"][0]
+    if failure == "preflight":
+        assert row["status"] == "unstarted"
+        assert report["diagnostics"] == [{"stage": "preflight", "type": "PermissionError",
+                                           "message": "Operating system error 13."}]
+        assert json.loads(logged)["diagnostics"] == report["diagnostics"]
+        return
+    evidence = json.loads((tmp_path / row["slot"] / "observation.json").read_bytes())
+    assert row["status"] == "indeterminate" and row["correct"] is False
+    recorded = {"slot": row["slot"], "diagnostics": evidence["diagnostics"]}
+    assert json.loads(logged) == recorded
+    assert row["diagnostics"] == recorded["diagnostics"]
+    expected = ("TypeError", "Object of type Decimal is not JSON serializable") if failure == "observe" else (
+        "RuntimeError", "Exception detail withheld because it may contain private data.")
+    assert recorded["diagnostics"] == [{"stage": failure, "type": expected[0], "message": expected[1]}]
+
+
+def test_retained_half_b_tape_and_replacement() -> None:
+    retained = os.environ.get("POLICYOPS_C1_ABORTED_CONFIRM")
+    if retained is None:
+        pytest.skip("set POLICYOPS_C1_ABORTED_CONFIRM to the retained half-B panel")
+    root = Path(retained)
+    registration = "6afb061531dc1693eab5e26c25cdbabd1ceadddc5a238f975de4391a69acb8ce"
+    binding = json.loads((root / "registration.json").read_bytes())
+    workspace = UUID(binding["workspace"])
+    cases = c1._cases(Namespace(panel="confirm", split=Path(os.environ["POLICYOPS_C1_DEV_SPLIT"]),
+                                fixture_root=Path(os.environ["POLICYOPS_RETAIL_FIXTURE_TREE"]),
+                                policy_file=root.parent.parent / "policy.md"))
+    items = c1.schedule("confirm", cases, c1.CANDIDATE)
+    manifest = canonical_bytes(c1.design("confirm", items))
+    selection = root.parent.parent / "select" / "panel" / "report.json"
+    bound = binding | {"manifest_sha256": sha256(manifest).hexdigest(),
+                       "selection_report_sha256": sha256(selection.read_bytes()).hexdigest(),
+                       "preflight": c1.preflight("confirm"),
+                       "source_sha256": binding["source_sha256"] | {"c1": "changed"}}
+    replacement = c1._replacement(root, registration, bound, items)
+    assert replacement == {"aborted_registration_sha256": registration,
+                           "aborted_report_sha256": "e1c232e99e4f4cd62d10741f521441da2561514616cf4b495296effc9839e63a",
+                           "aborted_stop": "runtime_error", "started": 8, "observed": 7, "indeterminate": 1,
+                           "unstarted": 120, "prior_observations_in_primary": False}
+    with pytest.raises(Refused, match="preserve the original confirmation binding"):
+        c1._replacement(root, registration, bound | {"selection_report_sha256": "changed"}, items)
+    old_ids = {str(item.slot("confirm", workspace).id) for item in items}
+    empty = c1.report("confirm", items, workspace, {}, "operator_interrupt", "new", "local test",
+                      replacement=replacement)
+    assert empty["replacement"] == replacement and empty["scheduled"] == 128
+    assert all(row["status"] == "unstarted" and row["slot"] not in old_ids for row in empty["slots"])
+    slot_id = "cb0249a8-e730-5672-a74d-6ad1a4df2ea2"
+    item = next(item for item in items if str(item.slot("confirm", workspace).id) == slot_id)
+    paths = sorted((root / slot_id).glob("[0-9][0-9].json"))
+    raw = [path.read_bytes() for path in paths]
+    records = [Exchange.model_validate_json(data) for data in raw]
+    assert len(records) == 10 and sum(record.phase == "create" for record in records) == 5
+    assert all(record.status == 200 for record in records)
+    # The tape does not carry the separately persisted typed event. Supply that input explicitly.
+    for panel in ("confirm", "fresh"):
+        graded = c1.assess(item, records, panel=panel, stop="succeeded", actions_exact=False, handoff=False,
+                           reasons={InvestigationReason.CITED_DECLINE}, clarification=False, complete=True)
+        assert graded["observed_terminal"] == "policy_decline" and graded["typed_correct"] and graded["correct"]
+    common = grading_v2.normalize(records)
+    assert len(common) == len(records) and all(record.response is not None for record in common)
+    assert [path.read_bytes() for path in paths] == raw

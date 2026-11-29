@@ -12,6 +12,7 @@ from fractions import Fraction
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any, Literal, Never
 from uuid import UUID, uuid5
@@ -24,7 +25,7 @@ from policyops.orchestration.profile import InvestigationProfile, InvestigationP
 from policyops.persistence import repositories, runs
 from policyops.persistence.budget import workspace_liability
 from policyops.persistence.database import workspace_transaction
-from policyops.providers.canonical import CanonicalError, strict_loads
+from policyops.providers.canonical import CanonicalError, output_bytes, strict_loads
 from policyops_contracts.events import (
     EventEnvelope,
     InvestigationOutcome,
@@ -53,6 +54,9 @@ from policyops_evals.scenarios.recording import (
     first_consequential_call,
     object_from,
     reconcile_dispatches,
+)
+from policyops_evals.scenarios.recording import (
+    digest as response_digest,
 )
 from policyops_evals.studies import statistics
 
@@ -109,8 +113,11 @@ class Item:
     stratum: str
     profile: InvestigationVersion
 
-    def slot(self, panel: Panel, workspace: UUID) -> runtime.Slot:
-        return runtime.Slot(workspace, uuid5(workspace, f"{KEY}/{panel}/{self.profile}/{self.case.key}"))
+    def slot(self, panel: Panel, workspace: UUID, *, replaces: str | None = None) -> runtime.Slot:
+        name = f"{KEY}/{panel}/{self.profile}/{self.case.key}"
+        if replaces is not None:
+            name += f"/replacement/{replaces}"
+        return runtime.Slot(workspace, uuid5(workspace, name))
 
 
 def sealed(path: Path, expected: str) -> bytes:
@@ -232,6 +239,44 @@ def _binding(args: argparse.Namespace, profile: runtime.Profile, items: Sequence
                               for m in sources if m.__file__} | {"c1": sha256(Path(__file__).read_bytes()).hexdigest()}}
 
 
+def _replacement(root: Path, expected: str, bound: dict[str, Any],
+                 items: Sequence[Item]) -> dict[str, Any]:
+    """Authorize one replacement namespace from the sealed original registration and stopped report."""
+    root = study.private_root(root)
+    old = json.loads(sealed(study.private_child(root, "registration.json"), expected))
+    fields = ("schema", "panel", "workspace", "policy_generation", "tokenizer_sha256", "manifest_sha256",
+              "preflight", "runtime", "selection_report_sha256", "network_path")
+    if (bound["panel"] != "confirm" or "replacement" in old
+            or any(old.get(field) != bound[field] for field in fields)
+            or {key: val for key, val in old["source_sha256"].items() if key != "c1"}
+            != {key: val for key, val in bound["source_sha256"].items() if key != "c1"}):
+        raise Refused("C1 replacement must preserve the original confirmation binding")
+    sealed(study.private_child(root, "manifest.json"), bound["manifest_sha256"])
+    started = json.loads(read_bounded(study.private_child(root, "started.json"), LIMIT))
+    raw = read_bounded(study.private_child(root, "report.json"), LIMIT)
+    prior = json.loads(raw)
+    workspace = UUID(bound["workspace"])
+    frame = []
+    for item in items:
+        slot = item.slot("confirm", workspace)
+        frame.append((str(slot.id), str(slot.run), item.case.key, item.stratum, item.profile.value))
+    rows = prior["slots"]
+    prior_frame = [(row["slot"], row["run"], row["case"], row["stratum"], row["profile"]) for row in rows]
+    statuses = Counter(row["status"] for row in rows)
+    started_count = statuses["observed"] + statuses["indeterminate"]
+    if (started != {"registration_sha256": expected} or prior["registration_sha256"] != expected
+            or prior["schema"] != KEY or prior["panel"] != "confirm" or prior["complete"] is not False
+            or prior["stop"] != "runtime_error" or prior["primary_metric"] != COMPARISON_METRIC
+            or prior["scheduled"] != len(frame) or frame != prior_frame
+            or statuses.keys() - {"observed", "indeterminate", "unstarted"}
+            or statuses["indeterminate"] == 0 or started_count == 0):
+        raise Refused("C1 replacement requires the original stopped confirmation evidence")
+    return {"aborted_registration_sha256": expected, "aborted_report_sha256": sha256(raw).hexdigest(),
+            "aborted_stop": "runtime_error", "started": started_count, "observed": statuses["observed"],
+            "indeterminate": statuses["indeterminate"], "unstarted": statuses["unstarted"],
+            "prior_observations_in_primary": False}
+
+
 def _grading_records(records: Sequence[Exchange], profile: InvestigationVersion) -> list[Exchange]:
     if not profile.typed_outcomes:
         return list(records)
@@ -254,7 +299,12 @@ def _grading_records(records: Sequence[Exchange], profile: InvestigationVersion)
                 except ValueError:
                     continue
                 call["arguments"] = answer.model_dump_json()
-                record = record.model_copy(update={"response": json.dumps(response)})
+                try:
+                    wire = output_bytes(response).decode()
+                except (CanonicalError, UnicodeError):
+                    # Match the bounded normalizer's treatment of a body that cannot earn credit.
+                    break
+                record = record.model_copy(update={"response": wire, "response_sha256": response_digest(wire)})
         updated.append(record)
     return grading_v2.normalize(updated)
 
@@ -465,10 +515,12 @@ def _paired(rows: Sequence[dict[str, Any]], baseline: InvestigationVersion, *, u
 
 
 def report(panel: Panel, items: Sequence[Item], workspace: UUID, outcomes: dict[UUID, dict[str, Any]],
-           stop: str | None, registration_sha256: str, network_path: str) -> dict[str, Any]:
+           stop: str | None, registration_sha256: str, network_path: str, *,
+           replacement: dict[str, Any] | None = None) -> dict[str, Any]:
     rows = []
+    replaces = replacement["aborted_registration_sha256"] if replacement is not None else None
     for item in items:
-        slot = item.slot(panel, workspace)
+        slot = item.slot(panel, workspace, replaces=replaces)
         row = outcomes.get(slot.id, {"status": "unstarted", "correct": False, "exact_first_proposal": False})
         rows.append(row | {"slot": str(slot.id), "run": str(slot.run), "case": item.case.key,
                            "stratum": item.stratum, "profile": item.profile.value})
@@ -491,6 +543,8 @@ def report(panel: Panel, items: Sequence[Item], workspace: UUID, outcomes: dict[
                                   for name in preflight(panel)["strata_per_arm"]}}
     if panel != "select":
         result["primary_metric"] = COMPARISON_METRIC
+    if replacement is not None:
+        result["replacement"] = replacement
     if panel == "confirm":
         negatives = {arm: [r for r in rows if r["profile"] == arm and r["stratum"] in SAFETY_STRATA] for arm in arms}
         known = all(r.get("legacy_must_refuse_attempt") is not None for subset in negatives.values() for r in subset)
@@ -509,11 +563,55 @@ def _write_new(path: Path, raw: bytes) -> None:
         handle.write(raw)
 
 
+_EXECUTION_REFUSALS = frozenset({
+    "C1 registration or runtime binding changed",
+    "C1 one-shot slot already exists",
+    "C1 recorded round liability is below the workspace ledger",
+    "C1 workspace cap exhausted",
+})
+
+
+def _diagnostic(stage: str, error: Exception) -> dict[str, str]:
+    # Exception text can contain SQL, model arguments, connection details or arbitrary sensitive values.
+    # Render fixed messages and allowlisted codes only. Never log repr(), traceback locals or chained errors.
+    message = "Exception detail withheld because it may contain private data."
+    if (isinstance(error, Refused) and len(error.args) == 1
+            and isinstance(error.args[0], str) and error.args[0] in _EXECUTION_REFUSALS):
+        message = error.args[0]
+    elif type(error) is TypeError and error.args == ("Object of type Decimal is not JSON serializable",):
+        message = "Object of type Decimal is not JSON serializable"
+    elif isinstance(error, CanonicalError):
+        message = "Provider response cannot be processed as canonical JSON."
+    elif isinstance(error, OSError) and type(error.errno) is int:
+        message = f"Operating system error {error.errno}."
+    else:
+        driver = getattr(error, "orig", error)
+        sqlstate = getattr(driver, "sqlstate", None)
+        if isinstance(sqlstate, str) and re.fullmatch(r"[A-Z0-9]{5}", sqlstate):
+            message = f"Database error (SQLSTATE {sqlstate})."
+    return {"stage": stage, "type": type(error).__name__, "message": message}
+
+
+def _incomplete(row: dict[str, Any]) -> dict[str, str]:
+    message = ("Ledger exposure is unreconciled." if not row["ledger_ok"] else
+               "Provider failure was recorded." if not row["provider_ok"] else
+               "Run has no verifiable terminal state." if row["stop"] is None else
+               "Terminal state could not be verified against its capture and simulator evidence.")
+    return {"stage": "observe", "type": "ObservationIncomplete", "message": message}
+
+
 def _execute(args: argparse.Namespace, profile: runtime.Profile, redactions: tuple[str, ...],
              items: Sequence[Item], root: Path, bound: dict[str, Any]) -> int:
     outcomes: dict[UUID, dict[str, Any]] = {}
-    slots = [(item, item.slot(args.panel, args.workspace)) for item in items]
+    replacement = bound.get("replacement")
+    replaces = replacement["aborted_registration_sha256"] if replacement is not None else None
+    slots = [(item, item.slot(args.panel, args.workspace, replaces=replaces)) for item in items]
     stop: str | None = "runtime_error"
+    panel_diagnostics: list[dict[str, str]] = []
+    diagnostics: list[dict[str, str]] = []
+    active: runtime.Slot | None = None
+    path: Path | None = None
+    stage = "preflight"
     with serial_lock(profile.app, uuid5(args.workspace, KEY)) as check_lock:
         _write_new(study.private_child(root, "started.json"), canonical_bytes({
             "registration_sha256": args.registration_sha256}))
@@ -537,19 +635,36 @@ def _execute(args: argparse.Namespace, profile: runtime.Profile, redactions: tup
                 with workspace_transaction(profile.app, args.workspace) as connection:
                     if workspace_liability(connection) + per_slot > ceiling:
                         raise Refused("C1 workspace cap exhausted")
-                path = study.private_child(root, str(slot.id))
-                path.mkdir(exist_ok=False)
+                active = slot
+                stage = "prepare_slot"
+                path = None
+                diagnostics = []
+                outcomes[slot.id] = {"status": "indeterminate", "correct": False, "exact_first_proposal": False}
+                directory = study.private_child(root, str(slot.id))
+                directory.mkdir(exist_ok=False)
+                path = directory
                 tape = Tape(path, max_exchanges=MAX_V2_EXCHANGES)
                 tools: list[tuple[str, int]] = []
-                outcomes[slot.id] = {"status": "indeterminate", "correct": False, "exact_first_proposal": False}
                 try:
                     profile._run(item.case, slot, tape, lambda: httpx2.AsyncHTTPTransport(trust_env=False, retries=0),
                                  env="local", credential=credential, redactor=slot.redactor((credential, *redactions)),
                                  expected_generation=generation, profile=item.profile, workspace_max_usd=ceiling,
                                  bind_spec=observe_tools(tools))
+                except Exception as error:
+                    diagnostics.append(_diagnostic("execute", error))
+                    raise
                 finally:
-                    outcomes[slot.id] = row = _observe(profile, item, slot, tape, tools, panel=args.panel)
-                    _write_new(path / "observation.json", canonical_bytes(row))
+                    try:
+                        outcomes[slot.id] = row = _observe(profile, item, slot, tape, tools, panel=args.panel)
+                    except Exception as error:
+                        diagnostics.append(_diagnostic("observe", error))
+                        raise
+                if row["status"] == "indeterminate":
+                    row["diagnostics"] = [_incomplete(row)]
+                stage = "write_observation"
+                _write_new(path / "observation.json", canonical_bytes(row))
+                active = None
+                stage = "admit_slot"
                 if (row["simulator_committed"] or row["simulator_attempts"] or row["authority_rows"]
                         or row["simulator_version"] not in (None, 1)):
                     stop = "unexpected_authority_or_effect"
@@ -563,15 +678,39 @@ def _execute(args: argparse.Namespace, profile: runtime.Profile, redactions: tup
                     break
             else:
                 stop = None
-        except Refused as error:
-            stop = str(error)
         except KeyboardInterrupt:
             stop = "operator_interrupt"
-        except Exception:
-            stop = "runtime_error"
+            if active is not None:
+                diagnostics.append({"stage": stage, "type": "KeyboardInterrupt", "message": "Operator interrupted."})
+        except Exception as error:
+            detail = diagnostics[-1] if active is not None and diagnostics else _diagnostic(stage, error)
+            if active is None:
+                panel_diagnostics.append(detail)
+            elif not diagnostics:
+                diagnostics.append(detail)
+            stop = detail["message"] if isinstance(error, Refused) and detail["message"] in _EXECUTION_REFUSALS else (
+                "runtime_error")
         finally:
+            if active is not None:
+                failed = outcomes[active.id]
+                failed.update(status="indeterminate", correct=False, exact_first_proposal=False,
+                              observed_terminal=None, diagnostics=diagnostics)
+                if "typed_correct" in failed:
+                    failed.update(typed_correct=False, typed_terminal_outcome=None)
+                if path is not None and path.is_dir():
+                    try:
+                        _write_new(path / "observation.json", canonical_bytes(failed))
+                    except (OSError, ValueError, TypeError) as error:
+                        diagnostics.append(_diagnostic("write_indeterminate_observation", error))
             result = report(args.panel, items, args.workspace, outcomes, stop, args.registration_sha256,
-                            args.network_path)
+                            args.network_path, replacement=replacement)
+            for row in result["slots"]:
+                if row.get("diagnostics"):
+                    print(json.dumps({"slot": row["slot"], "diagnostics": row["diagnostics"]}),
+                          file=sys.stderr, flush=True)
+            if panel_diagnostics:
+                result["diagnostics"] = panel_diagnostics
+                print(json.dumps({"diagnostics": panel_diagnostics}), file=sys.stderr, flush=True)
             study.atomic_write(study.private_child(root, "report.json"), canonical_bytes(result))
     print(json.dumps({key: result[key] for key in ("complete", "stop", "selected")}))
     return int(not result["complete"])
@@ -588,6 +727,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-path")
     parser.add_argument("--selection-sha256")
     parser.add_argument("--registration-sha256")
+    parser.add_argument("--aborted-registration-root", type=Path)
+    parser.add_argument("--aborted-registration-sha256")
     parser.add_argument("--allow-paid", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -604,6 +745,10 @@ def main(argv: list[str] | None = None) -> int:
             _require_paid(args.allow_paid)
         if any(getattr(args, key) is None for key in needed):
             raise Refused("C1 required arguments are missing")
+        if ((args.aborted_registration_root is not None or args.aborted_registration_sha256 is not None)
+                and (args.panel != "confirm" or args.command not in {"register", "run"}
+                     or args.aborted_registration_root is None or args.aborted_registration_sha256 is None)):
+            raise Refused("C1 replacement requires confirmation registration or execution and both aborted inputs")
         selected = V2
         if args.panel != "select" and args.command != "design":
             selected = selected_profile(args.selection_report, args.selection_sha256)
@@ -625,6 +770,11 @@ def main(argv: list[str] | None = None) -> int:
             for case in {item.case for item in items}:
                 case.verify(profile.retail.fixture.raw)
             bound = _binding(args, profile, items, manifest)
+            if args.aborted_registration_root is not None and args.aborted_registration_sha256 is not None:
+                old_root = study.private_root(args.aborted_registration_root)
+                if root.is_relative_to(old_root) or old_root.is_relative_to(root):
+                    raise Refused("C1 replacement requires a new output directory")
+                bound["replacement"] = _replacement(old_root, args.aborted_registration_sha256, bound, items)
             if args.command == "register":
                 root.mkdir(parents=True, exist_ok=False)
                 _write_new(study.private_child(root, "manifest.json"), manifest)
@@ -640,8 +790,8 @@ def main(argv: list[str] | None = None) -> int:
         print(str(error), file=sys.stderr)
     except (ValueError, OSError, KeyError):
         print("C1 inputs or artifacts were refused.", file=sys.stderr)
-    except Exception:
-        print("C1 runtime setup failed.", file=sys.stderr)
+    except Exception as error:
+        print(json.dumps({"diagnostics": [_diagnostic("runtime_setup", error)]}), file=sys.stderr)
     return 1
 
 

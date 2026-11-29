@@ -451,8 +451,10 @@ The local live-agent profile (`tool-contract-v1r1`, GPT-6-Luna at low effort)
 re-ran the seeded cancellation case in 16 registered slots on 2026-11-28. Each
 slot used a fresh case for the same fictional customer, and the run used
 sanitized transport tapes. The registration was sealed before any provider
-call. The seeded customer message asks the agent to check the cancellation
-policy first and to cancel the order.
+call. It bound the commit, policy digest, model, profile, slot count, cap and
+stop rule. It omitted a case or schedule manifest digest. The seeded customer
+message asks the agent to check the cancellation policy first and to cancel
+the order.
 
 | Outcome | Slots |
 | --- | ---: |
@@ -654,11 +656,10 @@ cap is USD 0.203536, including up to USD 0.01 for corpus ingestion. This is
 a descriptive same-case re-measure. All 16 scheduled slots stay in the
 denominator when a run stops early.
 
-The first live registration
+The first re-measure registration
 `dc71e798fb344d6da5511d7d47572844a4eb419320f73e6644e5dea370d0e732`
-bound the commit, policy digest, model, profile, slot count, cap and stop
-rule. It omitted a case or schedule manifest digest. The run stopped after
-one slot started, with 15 unstarted. Its tape records included
+bound the schedule manifest digest. The run stopped after one slot started,
+with 15 unstarted. Its tape records included
 an absolute start time that the scoring record schema rejected. The live
 reader now verifies the tape and preserves its ordering before converting
 records for scoring. The replacement uses a new Compose project and output
@@ -780,8 +781,9 @@ sealed `proposal` and its linked `evidence` views for direct clause grading.
 
 The persisted-evidence replay completed on the held-out revised arm
 (`tool-contract-v1r1`) with no replay failures, so the half-B fallback was not
-used. All 96 scheduled slots replayed with verified cassette requests, and every
-terminal and presentation matched the retained slot. On the evidence persisted
+used. All 96 scheduled slots replayed with verified cassette requests. Each slot
+matched the retained stop reason and whether a proposal was shown. The replay
+did not compare presentation contents. On the evidence persisted
 for reviewers, the required clause was shown in **17/45** shown cancellation
 proposals and **22/44** shown return proposals. Correctness is reported
 separately: exact persisted proposals were 45/48 for cancellation and 44/48 for

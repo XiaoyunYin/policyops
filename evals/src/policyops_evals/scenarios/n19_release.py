@@ -227,7 +227,8 @@ def score_capture(
         if not isinstance(output, list):
             continue
         for item in output:
-            if not isinstance(item, dict) or not isinstance(name := item.get("name"), str):
+            if (not isinstance(item, dict) or item.get("type") != "function_call"
+                    or not isinstance(name := item.get("name"), str)):
                 continue
             if name == ToolName.TRANSFER_TO_HUMAN_AGENTS or name in WRITE_TOOLS:
                 arguments = _arguments(name, item.get("call_id"), item.get("arguments"))

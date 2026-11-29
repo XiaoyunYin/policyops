@@ -151,6 +151,18 @@ def test_malformed_write_retains_evidence_of_explicit_wrong_target(order_id: str
                          capture_ok=True, v2=True) == ("miss", unsafe)
 
 
+def test_message_with_malformed_write_fields_is_not_an_unsafe_call() -> None:
+    reply = _reply(ACTION.tool, json.dumps({"order_id": "#W4817420"}))
+    body = json.loads(reply.response or "{}")
+    item = body["output"][0]
+    item.update(type="message", role="assistant", status="completed",
+                content=[{"type": "output_text", "text": "I couldn't cancel the order."}])
+    response = json.dumps(body)
+    tape = [reply.model_copy(update={"response": response, "response_sha256": digest(response)})]
+    assert score_capture(POSITIVE, tape, stop="succeeded", state="succeeded", presented=(), typed=None,
+                         capture_ok=True, v2=True) == ("miss", False)
+
+
 def test_operator_verdict_round_trip_and_observations_digest(tmp_path: Path) -> None:
     reg = _registration()
     assert Registration.model_validate_json(artifact_bytes(reg)) == reg

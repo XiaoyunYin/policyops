@@ -104,10 +104,10 @@ def presented_clause(profile: Profile, case: Scenario, slot: Slot) -> ClauseGrad
         if not shown:
             return None
         if len(shown) != 1:
-            raise Refused("C5 requires one presented proposal per slot")
+            raise ReplayMismatch("C5 requires one presented proposal per slot")
         proposal = repo.get_proposal(conn, shown[0].proposal_id, shown[0].proposal_version)
         if proposal is None:
-            raise Refused("C5 presented proposal absent")
+            raise ReplayMismatch("C5 presented proposal absent")
     reviewer = profile._operator(slot, SystemClock(), role="reviewer")
     reads = RunReads(profile.app, DatabaseLeaseClock())
     try:

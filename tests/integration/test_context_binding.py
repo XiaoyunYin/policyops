@@ -48,6 +48,8 @@ SHAPES: dict[str, tuple[Any, bool, bool]] = {
     "decide": (DECISION, False, False), "members": (None, False, False), "revoke_member": (None, False, False),
     "list_case_runs": (None, False, False), "run_snapshot": (None, False, False),
     "list_run_citations": (None, False, False), "historical_evidence": (None, False, False),
+    "get_clarification": (None, False, False),
+    "reply_to_clarification": ({"candidates_sha256": "0" * 64, "reply": "The second order."}, True, True),
 }
 
 
@@ -67,7 +69,7 @@ OPERATIONS = bound_operations()
 
 
 def test_the_table_covers_every_bound_operation() -> None:
-    assert set(SHAPES) == set(OPERATIONS) and len(OPERATIONS) == 20
+    assert set(SHAPES) == set(OPERATIONS) and len(OPERATIONS) == 22
 
 
 @pytest.fixture

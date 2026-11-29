@@ -221,6 +221,7 @@ SCENARIO_IMPORTS = {
     # N2-S4/S5: registration, slot fencing and ledger reconciliation reuse the evaluation, budget, record and
     # checkpoint persistence APIs; the study binds the runtime/prompt digests it registers.
     "src/policyops_evals/scenarios/batch.py": {
+        "policyops.orchestration.profile",
         "policyops.persistence", "policyops.persistence.checkpoints", "policyops.persistence.database",
         "policyops.persistence.evaluation", "policyops.persistence.records",
     },

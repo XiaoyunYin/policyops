@@ -25,7 +25,7 @@ from sqlalchemy.exc import DBAPIError
 from policyops.budget.config import DEFAULT_ACTORS, ChatActor, Configuration
 from policyops.orchestration import investigation_prompt as prompt
 from policyops.orchestration.adapters import InvestigationAdapters
-from policyops.orchestration.graph import ABSTENTION, InvestigationGraph, failed, update
+from policyops.orchestration.graph import ABSTENTION, InvestigationGraph, completed, failed, update
 from policyops.orchestration.minimal import prompt_sha256
 from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2
 from policyops.orchestration.state import (
@@ -42,7 +42,7 @@ from policyops.providers.calls import CallReport
 from policyops.providers.serialize import prepare
 from policyops.runtime import investigation as runtime
 from policyops.runtime.spec import Failed, InvestigationCompleted, Outcome, Retry, StepContext
-from policyops_contracts.conversation import AgentLimits, RuntimeNotice, ToolResult, UserMessage
+from policyops_contracts.conversation import AgentLimits, AgentToolCall, RuntimeNotice, ToolResult, UserMessage
 from policyops_contracts.events import InvestigationReason
 from policyops_contracts.grounding import CitedQuote, ReconcileOutcome, RecordOutcome
 from policyops_contracts.model import ModelRequest, TextPart, ToolCall
@@ -170,15 +170,31 @@ def test_v2_closed_outcome_after_checkpoint_roundtrip(reason: InvestigationReaso
         time.monotonic() + 60, lambda: None, profile=selected)
     raw = asyncio.run(builder.compile(RecordingSaver()).ainvoke({"state": initial().model_dump(mode="json")},
         {"configurable": {"thread_id": "typed"}, "recursion_limit": 66}, durability="sync"))
-    completed = runtime.outcome(state_from_json(raw["state"]), profile=selected)
+    resolved = runtime.outcome(state_from_json(raw["state"]), profile=selected)
     if reason is InvestigationReason.SYSTEM_ERROR:
-        assert isinstance(completed, Failed) and completed.rule_id == "investigation.tool_error"
+        assert isinstance(resolved, Failed) and resolved.rule_id == "investigation.tool_error"
     else:
-        assert isinstance(completed, InvestigationCompleted) and completed.reason is reason
-        assert (model_detail in completed.text) == (reason is InvestigationReason.CITED_DECLINE)
+        assert isinstance(resolved, InvestigationCompleted) and resolved.reason is reason
+        assert (model_detail in resolved.text) == (reason is InvestigationReason.CITED_DECLINE)
         expected_tool = ("cancel_pending_order"
                          if reason is InvestigationReason.TARGET_CLARIFICATION_REQUIRED else None)
-        assert completed.clarification_tool == expected_tool
+        assert resolved.clarification_tool == expected_tool
+
+
+@pytest.mark.parametrize(("kind", "text", "expected"), [
+    ("answered", "I cannot fulfill that request.", InvestigationReason.CITED_DECLINE),
+    ("abstained", InvestigationReason.CITATION_RECORDING_FAILED.value, InvestigationReason.CITATION_RECORDING_FAILED),
+    ("abstained", InvestigationReason.RENDERED_ANSWER_INVALID.value, InvestigationReason.RENDERED_ANSWER_INVALID),
+    ("abstained", InvestigationReason.INSUFFICIENT_INFORMATION.value, InvestigationReason.INSUFFICIENT_INFORMATION),
+])
+def test_v2_terminal_status_controls_classification_before_decline_marker(
+    kind: Literal["answered", "abstained"], text: str, expected: InvestigationReason,
+) -> None:
+    decline = AgentToolCall(name=prompt.DECLINE, call_id="decline", arguments_json="{}")
+    state = completed(initial(next_action=InvestigationAction(kind="finalize", call=decline)), kind, text)
+    resolved = runtime.outcome(state, profile=InvestigationProfileV2.TOOL_CONTRACT_V2)
+    assert isinstance(resolved, InvestigationCompleted)
+    assert resolved.reason is expected and resolved.clarification_tool is None
 
 
 @pytest.mark.parametrize("name,args,node", [

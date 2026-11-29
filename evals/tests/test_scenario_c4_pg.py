@@ -154,7 +154,7 @@ def test_v2_batch_reconciles_released_dispatch_against_the_tape(
     assert account.ledger.consumed_calls == summary.calls
     assert account.ledger.retry_proofs == (f"http_{status}",)
     result = _result(case, slot, "a" * 64, tape, account,
-                     Terminal(summary.stop_reason, summary.latency_ms), interrupted=False)
+                     Terminal(summary.stop_reason, summary.latency_ms), interrupted=False, profile=C4_PROFILE)
     assert result.failure_kind is None and result.grade.primary is True
     assert sum(attempt.outcome == f"http_{status}" for attempt in result.dispatch_attempts) == 1
     assert runtime.presented_actions(slot) == (case.gold.action,)

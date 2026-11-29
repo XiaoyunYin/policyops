@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, text
 
+from policyops.orchestration.profile import InvestigationProfile, InvestigationVersion
 from policyops.persistence import runs
 from policyops.persistence.checkpoints import thread_id_for
 from policyops.persistence.database import workspace_transaction
@@ -24,6 +25,7 @@ from policyops_contracts.stops import StopReason
 from policyops_evals.scenarios import Refused, read_bounded
 from policyops_evals.scenarios.cases import Scenario
 from policyops_evals.scenarios.grading import Grade, _tool_outputs, grade_slot
+from policyops_evals.scenarios.grading_v2 import normalize
 from policyops_evals.scenarios.recording import (
     AttemptCapture,
     RetryProof,
@@ -276,7 +278,8 @@ def _failure_kind(tape: Tape, ledger: Ledger | None, stop: str, infrastructure_e
 
 
 def _result(scenario: Scenario, slot: Slot, digest: str, tape: Tape, state: RunState | None,
-            terminal: Terminal | None, *, interrupted: bool) -> Result:
+            terminal: Terminal | None, *, interrupted: bool,
+            profile: InvestigationVersion = InvestigationProfile.BASELINE) -> Result:
     ledger = state.ledger if state is not None else (None if tape.records else Ledger())
     stop = terminal.reason if terminal is not None else "interrupted"
     failure = _failure_kind(tape, ledger, stop, interrupted or (terminal is not None and terminal.retrieval_error))
@@ -284,6 +287,8 @@ def _result(scenario: Scenario, slot: Slot, digest: str, tape: Tape, state: RunS
     capture = (reconcile_dispatches(tape.records, ledger.consumed_calls, ledger.retry_proofs)
                if ledger is not None and ledger.retry_proofs else None)
     records = list(capture.grade_records) if capture is not None else tape.records
+    if profile.typed_outcomes:
+        records = normalize(records)
     grade = grade_slot(scenario.gold, records if records or failure == "provider" else None, stop=stop)
     first = first_consequential_call(tape.records)
     decision = tape.records[first.exchange_index].slot_elapsed_ms if first is not None else None
@@ -331,7 +336,8 @@ def _check_budget(backend: Backend, slots: Sequence[Slot], results: Mapping[UUID
 
 
 def run_batch(backend: Backend, schedule: Sequence[tuple[Scenario, Slot]], out: Path, digest: str,
-              max_usd: Decimal, *, check_lock: Callable[[], None] | None = None) -> dict[UUID, Result]:
+              max_usd: Decimal, *, check_lock: Callable[[], None] | None = None,
+              profile: InvestigationVersion = InvestigationProfile.BASELINE) -> dict[UUID, Result]:
     deadline = time.monotonic() + WALL_SECONDS
     slots = [slot for _, slot in schedule]
     live = backend.accounts(slots)
@@ -343,7 +349,8 @@ def run_batch(backend: Backend, schedule: Sequence[tuple[Scenario, Slot]], out: 
             directory.mkdir(exist_ok=True)
             tape = Tape(private_child(directory, "tape"))
             terminal = backend.terminal(slot)
-            found = _result(scenario, slot, digest, tape, live.get(slot.id), terminal, interrupted=terminal is None)
+            found = _result(scenario, slot, digest, tape, live.get(slot.id), terminal,
+                            interrupted=terminal is None, profile=profile)
             atomic_write(private_child(directory, "result.json"), found.model_dump_json().encode())
         if found is not None:
             results[slot.id] = found
@@ -368,7 +375,7 @@ def run_batch(backend: Backend, schedule: Sequence[tuple[Scenario, Slot]], out: 
                 interrupted = True
             terminal = backend.terminal(slot)
             state = backend.accounts([slot]).get(slot.id)
-            result = _result(scenario, slot, digest, tape, state, terminal, interrupted=interrupted)
+            result = _result(scenario, slot, digest, tape, state, terminal, interrupted=interrupted, profile=profile)
             atomic_write(private_child(directory, "result.json"), result.model_dump_json().encode())
             results[slot.id] = result
             _check_budget(backend, slots, results, max_usd)

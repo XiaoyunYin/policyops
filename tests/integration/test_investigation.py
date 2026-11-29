@@ -45,7 +45,7 @@ from policyops_contracts.conversation import AgentLimits, ToolResult
 from policyops_contracts.events import InvestigationReason
 from policyops_contracts.model import ModelRequest, ToolResultPart
 from policyops_contracts.retail import FindUserIdByEmail, GetOrderDetails, GetUserDetails
-from policyops_contracts.retail_service import FIXTURE_SHA256
+from policyops_contracts.retail_service import FIXTURE_SHA256, OrderOutput, ReadResult, UserOutput
 from policyops_contracts.retrieval import RetrievalConfig, RetrievalScope
 from policyops_contracts.scalars import CaseScope, RunScope
 from policyops_contracts.seeds import CaseCustomerBinding
@@ -53,7 +53,7 @@ from policyops_testing import case_api
 from policyops_testing.agent_fakes import ScriptedModel, calls, fictional_policy, says
 from policyops_testing.app_database import AppDatabase, NewDatabase
 from policyops_testing.case_api import START, CaseApi
-from policyops_testing.gateway_cases import EMAIL, FakeRetail
+from policyops_testing.gateway_cases import EMAIL, FakeRetail, order_detail
 from policyops_testing.gateway_cases import state as retail_state
 from policyops_testing.retrieval_fixtures import TOKENIZER, Embeddings, World, documents
 
@@ -71,6 +71,21 @@ PAYLOAD = '<img src=x onerror="alert(1)">'
 
 class SimulatedCrash(BaseException):
     """Abandon an invocation without LangGraph reinterpreting node cancellation."""
+
+
+class TwoPendingOrders(FakeRetail):
+    sibling = "#W9999999"
+
+    def _answer(self, call: object) -> ReadResult:
+        if isinstance(call, GetOrderDetails) and call.order_id == self.sibling:
+            order = order_detail(self.state).model_copy(update={"order_id": self.sibling})
+            return self._result(OrderOutput(order=order), ("order", self.sibling, order.version))
+        reply = super()._answer(call)
+        if isinstance(reply.output, UserOutput):
+            user = reply.output.user
+            expanded = user.model_copy(update={"order_ids": (*user.order_ids, self.sibling)})
+            return reply.model_copy(update={"output": UserOutput(user=expanded)})
+        return reply
 
 
 @dataclass
@@ -121,7 +136,7 @@ def db(new_app_database: NewDatabase) -> AppDatabase:
 def scenario(db: AppDatabase, path: Path, mode: str = "answer", *, max_steps: int = 32,
              limits: AgentLimits | None = None, retrieval_config: RetrievalConfig | None = None,
              profile: InvestigationVersion = InvestigationProfile.BASELINE,
-             input_text: str = "Please help with my refund.") -> Scenario:
+             input_text: str = "Please help with my refund.", retail_type: type[FakeRetail] = FakeRetail) -> Scenario:
     world = World(db, path)
     world.publish(documents([("refunds", "Refund policy", TEXT)]))
     case = uuid4()
@@ -138,7 +153,7 @@ def scenario(db: AppDatabase, path: Path, mode: str = "answer", *, max_steps: in
                calls("cancel_pending_order", {"order_id": RetailWorld().order_id, "reason": "no longer needed"})]
               if mode == "proposal" else [says("Uncited policy prose.")])
     model = ScriptedModel(list(script))
-    retail = FakeRetail(retail_state(), tenant_id=world.ws, case_id=case)
+    retail = retail_type(retail_state(), tenant_id=world.ws, case_id=case)
     clock = FixedClock(START)
     spec = build_investigation_spec(env="test", engine=world.engine, configuration=Configuration(),
                                     policy=fictional_policy(),
@@ -187,27 +202,39 @@ def test_typed_outcome_is_fenced_durable_and_projected(
 ) -> None:
     from copy import deepcopy
 
+    ambiguous = reason is InvestigationReason.TARGET_CLARIFICATION_REQUIRED
     test = scenario(db, tmp_path, limits=AgentLimits(knowledge_steps=16, consecutive_invalid=2),
-                    profile=InvestigationProfileV2.TOOL_CONTRACT_V2)
+                    profile=InvestigationProfileV2.TOOL_CONTRACT_V2,
+                    retail_type=TwoPendingOrders if ambiguous else FakeRetail)
     answer: dict[str, Any] = deepcopy(ANSWER)
     if reason is InvestigationReason.MODEL_ABSTAINED:
         test.model.script[:] = [calls(prompt.FINISH, ABSTAIN | {
             "abstention": {"reason": "insufficient_evidence", "detail": PAYLOAD}})]
     elif reason is InvestigationReason.SYSTEM_ERROR:
         test.model.script[:] = [CallReport(None, "failed", "provider_error")]
+    elif reason in {InvestigationReason.TARGET_CLARIFICATION_REQUIRED, InvestigationReason.INSUFFICIENT_INFORMATION}:
+        test.model.script[:] = [
+            calls("find_user_id_by_email", {"email": EMAIL}, "lookup"),
+            calls(prompt.CLARIFY, {"reason": "ambiguous_order" if ambiguous else "missing_reason",
+                                   "tool": "cancel_pending_order"}, "clarify"),
+        ]
     else:
         control = prompt.FINISH
         if reason is InvestigationReason.CITATION_RECORDING_FAILED:
             answer["assertions"][0]["citations"][0]["quote"] = "Fabricated quote."
         elif reason is InvestigationReason.RENDERED_ANSWER_INVALID:
             answer["assertions"] = [answer["assertions"][0] | {"text": "x" * 1800}] * 3
-        else:
+        elif reason is InvestigationReason.CITED_DECLINE:
             control = prompt.DECLINE
             answer["assertions"][0]["text"] = PAYLOAD + " Policy requires a decline."
+        else:
+            pytest.fail(f"missing provider script for {reason.value}")
         test.model.script[:] = [calls("search_policy", {"query": "refunds"}), calls(control, answer)]
 
     claimed = test.claim()
     first = test.executor.execute(claimed)
+    if ambiguous:
+        assert isinstance(first, InvestigationCompleted) and first.clarification_tool == "cancel_pending_order"
     assert test.executor.execute(claimed) == first
     test.worker.finish(claimed.claim_token, first)
     test.worker.finish(claimed.claim_token, first)

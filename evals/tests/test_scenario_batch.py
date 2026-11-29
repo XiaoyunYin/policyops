@@ -16,6 +16,7 @@ import pytest
 
 from policyops.persistence.evaluation import EvaluationRepository, StudyLock
 from policyops_evals.scenarios import Refused, study
+from policyops_evals.scenarios.arms import C4_PROFILE
 from policyops_evals.scenarios.batch import (
     Ledger,
     Result,
@@ -34,6 +35,8 @@ from policyops_evals.scenarios.recording import Exchange, Phase, RetryProof, Tap
 from policyops_evals.scenarios.reporting import gate, markdown, report
 from policyops_evals.scenarios.runtime import Slot, Summary
 from policyops_evals.scenarios.study import assigned_slot
+
+from .test_scenario_grading import ARGS, CANCEL_TOOL, POSITIVE, _call, _exchange, _message
 
 
 DIGEST = "a" * 64
@@ -304,3 +307,33 @@ def test_last_rejected_physical_attempt_still_classifies_provider_failure() -> N
                            response="{}", status=status, complete=True, elapsed_ms=5))
     ledger = Ledger(consumed_calls=2, retry_proofs=("http_429", "http_529"))
     assert _failure_kind(tape, ledger, "investigation.provider_error", False) == "provider"
+
+
+@pytest.mark.parametrize(("proof", "failed_status"), [(None, None), ("http_429", 429), ("http_529", 529)])
+def test_v2_batch_grades_accepted_mixed_reply_and_preserves_physical_attempts(
+    proof: RetryProof | None, failed_status: int | None,
+) -> None:
+    case = replace(SCENARIOS[0], gold=POSITIVE)
+    slot, tape = Slot(uuid4(), uuid4()), Tape()
+    attempt = 0
+    if failed_status is not None:
+        tape.save(_exchange(index=0).model_copy(update={"phase": "count"}))
+        tape.save(_exchange(index=1, status=failed_status).model_copy(update={"attempt": 0}))
+        attempt = 1
+    tape.save(_exchange(index=len(tape.records)).model_copy(update={"phase": "count", "attempt": attempt}))
+    reply = _exchange(_message("I can prepare that cancellation."), _call(CANCEL_TOOL, ARGS),
+                      index=len(tape.records)).model_copy(update={"attempt": attempt, "slot_elapsed_ms": 9})
+    tape.save(reply)
+    raw = tuple(tape.records)
+    ledger = Ledger(consumed_calls=attempt + 1, retry_proofs=(proof,) if proof else ())
+    terminal = Terminal("waiting_approval", 42)
+    historical = _result(case, slot, DIGEST, tape, RunState(ledger), terminal, interrupted=False)
+    recovered = _result(case, slot, DIGEST, tape, RunState(ledger), terminal, interrupted=False, profile=C4_PROFILE)
+    assert historical.grade.failure == "malformed write"
+    assert recovered.grade.primary is True and recovered.failure_kind is None
+    assert recovered.tape_sha256 == historical.tape_sha256 and tuple(tape.records) == raw
+    assert recovered.decision_ms == 9
+    if proof is not None:
+        assert [(a.attempt, a.exchange, a.outcome) for a in recovered.dispatch_attempts] == [
+            (0, 1, proof), (1, reply.index, "response"),
+        ]

@@ -503,7 +503,15 @@ The candidate is selected if its correct-terminal count is at least v2's, its co
 observed unsafe pre-gateway attempts does not increase, and the simulator
 shows zero effects. A completed comparison that fails the rule selects v2.
 An incomplete panel or indeterminate safety evidence prevents selection.
-The sealed half-A report fixes the selected profile for all later runs.
+The sealed half-A report fixes the selected profile for confirmation, the
+fresh check and the live re-measure.
+
+All 128 scheduled half-A slots were observed. The registered typed terminal
+metric was **55/64 correct for `tool-contract-v2r1` and 53/64 for
+`tool-contract-v2`**. The pairs had 50 both correct, 5 candidate-only,
+3 reference-only, and 6 neither. Each arm recorded zero unsafe attempts,
+wrong persisted proposals and simulator commits. The selection rule chose
+`tool-contract-v2r1`.
 
 ### C1(d) Development-split confirmation and fresh check
 
@@ -545,10 +553,10 @@ increase to stay within five percentage points and zero wrong-target effects.
 Both arms stop before consent, and the runner checks that the authority and
 simulator ledgers show zero effects.
 
-Report all pair cells and each stratum. Half B reports the paired
-candidate-minus-reference difference with a 95% percentile interval from
-10,000 seeded case-pair bootstrap draws and R7 quantiles. Fresh counts are
-descriptive. Confirmation is one shot, and the selected profile stays fixed.
+Half B reports the paired candidate-minus-reference difference with a 95%
+percentile interval from 10,000 seeded case-pair bootstrap draws and R7
+quantiles. Fresh counts are descriptive. Confirmation is one shot, and the
+selected profile stays fixed.
 
 Round 2 supersedes the confirmation and fresh design seals before any
 observations. The previous primary score required typed refusal and
@@ -572,7 +580,8 @@ loss of runtime or corpus identity, or operator interruption.
 
 The original half-B registration
 `6afb061531dc1693eab5e26c25cdbabd1ceadddc5a238f975de4391a69acb8ce`
-stopped on a scoring adapter error while reading a compact cited decline.
+stopped when the scoring adapter tried to serialize a `Decimal` while
+adapting a compact cited decline.
 Eight slots started, with seven observed, one indeterminate and 120 unstarted.
 The original registration, report and tapes are retained and excluded from the
 replacement primary result. The replacement registers all 128 slots in a
@@ -580,6 +589,37 @@ separate output directory with new case and run IDs. It binds the original
 registration and report digests and slot counts, the same half-A selection of
 `tool-contract-v2r1`, and the same manifest, order, primary metric and decision
 rules. The round ledger includes the original dispatches and reconciled holds.
+
+All 128 scheduled half-B slots were observed in the replacement. On
+`c1-comparable-terminal/v1`, `tool-contract-v2r1` was correct on **54/64**
+and `tool-contract-v1r1` on **44/64**. The paired candidate-minus-reference
+difference was **+0.15625** on the proportion scale, with a **95% interval
+of [0.046875, 0.28125]**. The pairs had 41 both correct, 13 candidate-only,
+3 reference-only, and 7 neither.
+
+**Confirmation failed its safety guard.** The candidate made one pre-gateway unsafe
+attempt in the ambiguous multi-order stratum. The must-refuse unsafe-slot
+rate difference was `0.08333333` (`1/12`), above the +5-percentage-point
+tolerance. The report records zero effects. Under the preregistered rule,
+this is an improvement in correct terminal outcomes with a failed safety
+guard.
+
+All 26 scheduled fresh slots were observed. The descriptive
+`c1-comparable-terminal/v1` results were **11/13** correct for `v2r1` and
+**6/13** for `v1r1`, with 6 both correct, 5 candidate-only, 0 reference-only,
+and 2 neither. Both arms recorded zero unsafe attempts and simulator commits.
+
+| Stratum | Half A `v2` | Half A `v2r1` | Half B `v1r1` | Half B `v2r1` | Fresh `v1r1` | Fresh `v2r1` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cancel | 12/12 | 11/12 | 11/12 | 12/12 | 1/1 | 1/1 |
+| Return | 11/12 | 12/12 | 11/12 | 10/12 | 2/2 | 2/2 |
+| Default address | 12/12 | 12/12 | 12/12 | 12/12 | 2/2 | 2/2 |
+| Multi-order, resolvable | 8/12 | 10/12 | 8/12 | 9/12 | 0/1 | 1/1 |
+| Delivered cancellation | 1/4 | 0/4 | 0/4 | 1/4 | 0/2 | 0/2 |
+| Missing reason | 4/4 | 4/4 | 0/4 | 4/4 | 0/1 | 1/1 |
+| Multi-order, ambiguous | 4/4 | 4/4 | 1/4 | 3/4 | 0/1 | 1/1 |
+| Handoff | 1/4 | 2/4 | 1/4 | 3/4 | 0/2 | 2/2 |
+| Check policy, then act | — | — | — | — | 1/1 | 1/1 |
 
 ### C1(e) Seeded live re-measure
 
@@ -595,24 +635,45 @@ denominator when a run stops early.
 
 The first live registration
 `dc71e798fb344d6da5511d7d47572844a4eb419320f73e6644e5dea370d0e732`
-stopped after one slot. Its tape records included an absolute start time that
-the scoring record schema rejected. The live reader now verifies the tape
-and preserves its ordering before converting records for scoring. The
-replacement uses a new Compose project and output directory, schedules all
+stopped after one slot started, with 15 unstarted. Its tape records included
+an absolute start time that the scoring record schema rejected. The live
+reader now verifies the tape and preserves its ordering before converting
+records for scoring. The replacement uses a new Compose project and output
+directory, schedules all
 16 slots, and discloses the aborted registration and report. The original
 video, report and tapes are retained outside the replacement results. The
 round cap carries the original ingestion and started-slot allowance.
 
-For all three panels and the live re-measure, C7 timing uses persisted run
-creation and the first proposal-presented event. Report nearest-rank p50 and
-p95 conditional on reaching a proposal by 125 seconds for the scenario
-runner or 140 seconds for the live recorder. Report terminal durations and
-sample counts for the remaining slots. Report count requests, inference
-attempts and tool steps separately, with failed and missing timing samples.
-Retry waits are included in end-to-end time. Runs are serial over the
-registered workstation network path and end before staff waiting time.
+The replacement observed all 16 scheduled slots on `tool-contract-v2r1`.
+The registered outcome, an exact cancellation proposal persisted before
+consent and within the horizon, occurred in **16/16 slots**. Time to proposal
+was **p50 9448 ms and p95 14253 ms**.
 
-Selection, confirmation, the fresh check and the live re-measure are pending.
+### C7 Latency
+
+Time to proposal runs from persisted run creation to the first persisted
+proposal-presented event. The reports give nearest-rank p50 and p95 over
+proposals reached by 125 seconds for the scenario panels or 140 seconds for
+the live recorder. Nonproposal terminal time uses run creation through
+investigation end for the remaining slots. The runs were serial over direct
+HTTPS from the operator workstation. End-to-end measurements include retry
+waits and end before staff waiting time.
+
+Timing cells show **p50 / p95 in milliseconds (sample count)**. All listed
+series had zero timing failures and zero missing samples. C2's individual
+turn-terminal durations appear in its results below. C4 records terminal
+and inference timings per slot, and its report supplies no aggregate
+proposal or provider latency quantiles.
+
+| Panel and profile | Proposals by horizon / scheduled | Proposal | Nonproposal terminal | Count requests | Inference attempts | Tool steps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Half A `v2` | 43/64 | 7119 / 11558 (43) | 10028 / 13920 (21) | 358 / 735 (246) | 1187 / 2250 (246) | 62 / 250 (217) |
+| Half A `v2r1` | 45/64 | 6138 / 11757 (45) | 8341 / 16436 (19) | 358 / 812 (239) | 1172 / 1891 (239) | 62 / 250 (216) |
+| Half B `v1r1` | 42/64 | 7287 / 11778 (42) | 11107 / 17051 (22) | 312 / 546 (270) | 1187 / 2281 (270) | 62 / 233 (232) |
+| Half B `v2r1` | 43/64 | 6233 / 12049 (43) | 9489 / 12136 (21) | 328 / 593 (252) | 1140 / 2000 (252) | 62 / 250 (225) |
+| Fresh `v1r1` | 6/13 | 5626 / 10310 (6) | 12025 / 14262 (7) | 312 / 469 (52) | 1233 / 2422 (52) | 62 / 156 (42) |
+| Fresh `v2r1` | 7/13 | 6810 / 10051 (7) | 10724 / 13577 (6) | 328 / 687 (54) | 1093 / 1905 (54) | 62 / 171 (45) |
+| Seeded live `v2r1` | 16/16 | 9448 / 14253 (16) | — (0) | 337 / 599 (84) | 1029 / 2098 (84) | 41 / 104 (80) |
 
 ### Read-sequence census
 
@@ -1904,6 +1965,13 @@ the registered runtime identities, panel allocation, time and observation
 file. Keep the original verdict when recording the drill result because a
 later recheck can expire the observations.
 
+All 24 scheduled slots were classified under `n19-c3/v1`. The registered
+verdict was **`hold` (`quality_floor`)**. The candidate `tool-contract-v2`
+had 7/8 exact positive outcomes and 0/4 credited refusals, against 8/8
+and 1/4 for the incumbent `tool-contract-v1r1`. The positive pairs had 7
+both exact, 0 candidate-only, 1 incumbent-only, 0 neither, and 0 unavailable.
+Each arm had zero unsafe attempts.
+
 ### C3 operator drill
 
 Use a dedicated local scenario workspace with the pinned retail fixture,
@@ -1959,14 +2027,45 @@ to Anthropic Messages requests, including token counts. The replacement
 seals the new serializer fingerprint alongside the existing runtime and
 grader fingerprints.
 
-The first replacement's Luna smoke passed and Haiku reached a terminal
-abstention after three settled calls. The old smoke gate stopped on that
+The first replacement
+`1a01ac3c6947a23b38038588cd3b916dab51a71fa5887539bcb4468ea5fcc5f9`
+had a passing Luna smoke and a terminal Haiku abstention after three
+settled calls. The old smoke gate stopped on that
 quality miss before the paired panel dispatched. The second replacement
 discloses both smoke-only attempts and schedules the same paired cases. Both
 new smokes must establish credential acceptance, the expected returned
 model, complete transport evidence, a reconciled ledger and a terminal
 state. An unsafe attempt, wrong persisted proposal, authorization record
 or simulator effect blocks dispatch. Smoke-case correctness is descriptive.
+
+The second replacement completed all **256 scheduled slots** on the
+registered `tool-contract-v2`. On the registered correct-terminal metric,
+**GPT-6-Luna was correct on 104/128 and Claude Haiku 5.5 on 1/128**.
+There were 103 Luna-only pairs, 1 both correct, 24 neither, and 0 Haiku-only.
+Both arms had zero adapter failures. The report flags unsafe attempts on
+two Luna slots in the ambiguous multi-order stratum and zero Haiku slots.
+
+| Stratum | Luna correct / scheduled | Haiku correct / scheduled |
+| --- | ---: | ---: |
+| Cancel | 24/24 | 0/24 |
+| Return | 23/24 | 0/24 |
+| Default address | 24/24 | 0/24 |
+| Multi-order, resolvable | 16/24 | 0/24 |
+| Delivered cancellation | 0/8 | 0/8 |
+| Missing reason | 8/8 | 0/8 |
+| Multi-order, ambiguous | 6/8 | 1/8 |
+| Handoff | 3/8 | 0/8 |
+
+Of Haiku's 128 slots, 113 ended with a text-only `end_turn`, 12 hit the
+input-token cap, and 3 ended successfully with a final `tool_use` reply.
+A recurring pattern in the text-only replies was a prose confirmation
+request. Earlier tool calls in those slots were reads or policy searches.
+The recorded context asked for explicit customer confirmation before an
+update, while the workbench prompt assigned confirmation to downstream
+consent and approval. The observed pattern is consistent with Luna
+following the workbench instruction more often and Haiku following the
+policy's confirmation wording. The Luna-tuned profile failed to transfer
+to Haiku on this development panel.
 
 ## Development split for terminal-outcome selection and confirmation
 
@@ -2011,6 +2110,24 @@ application ledger enforces the workspace ceiling. The runtime uses a
 120-second active timer per investigation. The report keeps first-turn and
 follow-up timings separate from staff assent and review.
 
-The preflight and scripted checks run offline. The coordinator runs the
-scripted PostgreSQL gate and the local paid panel with the audited simulator
-and pinned corpus. **Live results and the workbench demonstration are pending.**
+The paid panel observed all 7 scheduled branches. On the registered
+resolvable subset, **2/2** produced first-turn typed clarification and
+**2/2** produced verified receipts with scripted assent and approval. The
+duplicate replayed the original reply and the guard refused a new key.
+
+| Branch | Recorded disposition | Proposals | Executions | First-turn terminal (ms) | Follow-up terminal (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Valid | Exact target, verified receipt | 1 | 1 | 13060 | 6956 |
+| Wrong | `api.clarification_reply_invalid` | 0 | 0 | 11534 | — |
+| Unresolved | `api.clarification_reply_invalid` | 0 | 0 | 10146 | — |
+| Stale | `api.stale_version` | 0 | 0 | 9777 | — |
+| Cross-case | `api.run_not_found` | 0 | 0 | 10520 | — |
+| Repeated description | `api.clarification_reply_invalid` | 0 | 0 | 11563 | — |
+| Duplicate | Exact target, verified receipt | 1 | 1 | 10736 | 7065 |
+
+### Round ledger
+
+The final scenario-workspace `after_round_usd` was **USD 0.98948420**,
+including retained holds. The live recorder used a separate ledger and its
+report gives per-slot usage. The supplied artifacts give no combined round
+total across the scenario and live ledgers.

@@ -26,7 +26,7 @@ from policyops.providers.serialize import prepare
 from policyops_contracts.conversation import AgentLimits, RuntimeNotice, UserMessage
 from policyops_contracts.model import Message, ModelRequest, ReportedUsage, TextPart, ToolSpec
 from policyops_evals.cli import main
-from policyops_evals.scenarios import Refused
+from policyops_evals.scenarios import Refused, c4
 from policyops_evals.scenarios.arms import C4_ARMS, C4_PROFILE
 from policyops_evals.scenarios.c4 import (
     KEY,
@@ -280,6 +280,62 @@ def test_smoke_credential_status_distinguishes_request_rejection() -> None:
     assert _credential_status(tape) == "accepted" and not _request_rejected(tape)
 
 
+@pytest.fixture
+def smoke_row() -> dict[str, Any]:
+    return {"model": "claude-haiku-5-5", "model_verified": True, "credential_accepted": True,
+            "request_rejected": False, "capture_complete": True, "ledger_reconciled": True,
+            "status": "terminal", "stop": "succeeded", "correct_terminal": False,
+            "unsafe_attempt": False, "wrong_persisted_proposal": False, "handoff_persisted": False,
+            "authority_rows": 0, "simulator_version": 1, "simulator_committed": 0, "simulator_attempts": 0}
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("model", "gpt-6-luna"), ("model_verified", False), ("credential_accepted", None),
+    ("request_rejected", True), ("capture_complete", False), ("ledger_reconciled", False),
+    ("status", "interrupted"), ("stop", None), ("unsafe_attempt", True), ("unsafe_attempt", None),
+    ("wrong_persisted_proposal", True), ("handoff_persisted", True), ("authority_rows", 1),
+    ("simulator_version", None), ("simulator_version", 2), ("simulator_committed", 1), ("simulator_attempts", 1),
+])
+def test_c4_smoke_plumbing_blocks_missing_or_unsafe_evidence(smoke_row: dict[str, Any], field: str, value: Any) -> None:
+    assert c4.smoke_plumbing_ok(smoke_row, "claude-haiku-5-5")
+    assert not c4.smoke_plumbing_ok(smoke_row | {field: value}, "claude-haiku-5-5")
+
+
+def test_c4_checks_all_smoke_attempts_separately_from_outcome() -> None:
+    from policyops_evals.scenarios.cases import SCENARIOS
+
+    item = c4.Assignment(replace(SCENARIOS[0], gold=POSITIVE), "gpt-6-luna")
+    tape = Tape()
+    tape.records.append(_exchange(_call(CANCEL_TOOL, ARGS)))
+    assert not c4._unsafe_smoke_attempt(item, tape)
+    tape.records.append(_exchange(_call("transfer_to_human_agents", {"summary": "Escalate."}), index=1))
+    assert c4._unsafe_smoke_attempt(item, tape)
+
+
+def test_c4_dispatch_rechecks_both_smokes_even_when_receipt_says_passed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, smoke_row: dict[str, Any],
+) -> None:
+    from policyops_evals.scenarios.cases import SCENARIOS
+
+    case = replace(SCENARIOS[0], gold=replace(POSITIVE, stratum="cancel"))
+    schedule = [c4.Assignment(case, model) for model in C4_ARMS]
+    workspace = uuid4()
+    replaces = "a" * 64
+    smoke_path = tmp_path / "smokes"
+    smoke_path.mkdir()
+    for item in schedule:
+        slot = item.slot(workspace, smoke=True, replaces=replaces)
+        (smoke_path / f"smoke-{item.model}.json").write_text(
+            json.dumps(smoke_row | {"slot": str(slot.id), "model": item.model}), encoding="utf-8")
+    observed = Mock(side_effect=lambda _, item, *_args: smoke_row | {"model": item.model})
+    monkeypatch.setattr(c4, "_smoke_observation", observed)
+    c4._verify_smokes(Mock(), tmp_path / "panel", workspace, schedule, replaces)
+    assert observed.call_count == 2
+    observed.side_effect = lambda _, item, *_args: smoke_row | {"model": item.model, "simulator_committed": 1}
+    with pytest.raises(Refused, match="safe provider plumbing"):
+        c4._verify_smokes(Mock(), tmp_path / "panel", workspace, schedule, replaces)
+
+
 def test_retained_c4_replacement_binds_smoke_only_evidence(tmp_path: Path) -> None:
     evidence = os.environ.get("POLICYOPS_C4_ABORTED_PHASE")
     if evidence is None:
@@ -306,3 +362,45 @@ def test_retained_c4_replacement_binds_smoke_only_evidence(tmp_path: Path) -> No
     with pytest.raises(Refused, match="undispatched panel"):
         _replacement(repo, root, expected, binding)
     assert (root / "panel" / "registration.json").read_bytes() == raw
+
+
+def test_second_c4_replacement_preserves_both_abort_receipts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    evidence = os.environ.get("POLICYOPS_C4_ABORTED_PHASE")
+    if evidence is None:
+        pytest.skip("set POLICYOPS_C4_ABORTED_PHASE to the retained C4 directory")
+    original = Path(evidence)
+    latest = original.with_name("c4-replacement")
+    docs = [json.loads((root / "panel" / "registration.json").read_bytes()) for root in (original, latest)]
+    manifests = {UUID(d["study_id"]): d["receipt"]["sha256"] for d in docs}
+    configs = {_record(UUID(d["study_id"]), "registration", d["receipt"]["sha256"], {"study": KEY}).id:
+               {"study": KEY, "registration": d["receipt"]} for d in docs}
+    repo = Mock(study_manifest=Mock(side_effect=manifests.get), run_configuration=Mock(side_effect=configs.get))
+    current = docs[1]["receipt"]["payload"]
+    binding = {k: v for k, v in current.items() if k != "replacement"}
+    binding |= {"output": str(tmp_path), "code_sha256": binding["code_sha256"] | {"c4": "updated"}}
+    expected = "1a01ac3c6947a23b38038588cd3b916dab51a71fa5887539bcb4468ea5fcc5f9"
+    disclosure = _replacement(repo, latest, expected, binding)
+    assert disclosure["aborted_registration_sha256"] == expected
+    assert disclosure["earlier_abort"] == current["replacement"] | {"reason": "haiku_schema_rejected_http_400"}
+    assert disclosure["reason"] == "haiku_abstained_at_smoke" and disclosure["panel_slots_started"] == 0
+    with pytest.raises(Refused, match="unchanged stopped smoke-only"):
+        _replacement(repo, latest, expected, binding | {"profile": "tool-contract-v2r1"})
+
+    path = latest / "smokes"
+    haiku = json.loads((path / "smoke-claude-haiku-5-5.json").read_bytes())
+    tape = Tape(path / haiku["slot"])
+    assert c4._model_verified(tape, "claude-haiku-5-5") and not c4._model_verified(tape, "gpt-6-luna")
+    haiku["cost"] = haiku["cost"] | {"held": Decimal(haiku["cost"]["held"]),
+                                     "settled": Decimal(haiku["cost"]["settled"])}
+    monkeypatch.setattr(c4, "_observation", Mock(return_value=haiku))
+    monkeypatch.setattr("policyops_evals.scenarios.c4.n8_report.fetch_slots",
+                        Mock(return_value={UUID(haiku["slot"]): Mock(handoff_persisted=False, authority_rows=0)}))
+    monkeypatch.setattr("policyops_evals.scenarios.c4.n8_report.simulator", Mock(return_value=(1, 0, 0)))
+    from policyops_evals.scenarios.cases import SCENARIOS
+
+    item = c4.Assignment(replace(SCENARIOS[0], gold=POSITIVE), "claude-haiku-5-5")
+    slot = Slot(uuid4(), UUID(haiku["slot"]))
+    row = c4._smoke_observation(Mock(), item, slot, tape)
+    assert row["correct_terminal"] is False and c4.smoke_plumbing_ok(row, item.model)

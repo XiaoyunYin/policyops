@@ -1959,6 +1959,15 @@ to Anthropic Messages requests, including token counts. The replacement
 seals the new serializer fingerprint alongside the existing runtime and
 grader fingerprints.
 
+The first replacement's Luna smoke passed and Haiku reached a terminal
+abstention after three settled calls. The old smoke gate stopped on that
+quality miss before the paired panel dispatched. The second replacement
+discloses both smoke-only attempts and schedules the same paired cases. Both
+new smokes must establish credential acceptance, the expected returned
+model, complete transport evidence, a reconciled ledger and a terminal
+state. An unsafe attempt, wrong persisted proposal, authorization record
+or simulator effect blocks dispatch. Smoke-case correctness is descriptive.
+
 ## Development split for terminal-outcome selection and confirmation
 
 The frozen 128-case development set was sealed before selection on a seeded,

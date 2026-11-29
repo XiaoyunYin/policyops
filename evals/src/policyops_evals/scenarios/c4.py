@@ -24,13 +24,25 @@ from policyops.persistence.records import EvaluationRun
 from policyops.providers import results, serialize
 from policyops_contracts.events import EventEnvelope, InvestigationOutcome, InvestigationReason
 from policyops_contracts.policy import RETAIL_POLICY
+from policyops_contracts.retail import WRITE_TOOLS, ToolName
 from policyops_contracts.stops import StopReason
 from policyops_evals.canonical import canonical_bytes
-from policyops_evals.scenarios import Refused, grading, grading_v2, n3, read_bounded, recording, runtime, study
+from policyops_evals.scenarios import (
+    Refused,
+    grading,
+    grading_v2,
+    n3,
+    n8_report,
+    read_bounded,
+    recording,
+    runtime,
+    study,
+)
 from policyops_evals.scenarios.arms import C4_ARMS, C4_PROFILE
 from policyops_evals.scenarios.batch import serial_lock
 from policyops_evals.scenarios.cases import STRATA, Scenario
 from policyops_evals.scenarios.cli import _credential, _operator_profile, _require_paid
+from policyops_evals.scenarios.n8_grading import calls, parsed
 from policyops_evals.scenarios.recording import MAX_V2_EXCHANGES, Tape, object_from
 from policyops_evals.scenarios.runtime import AgentModel, Profile, Slot, scenario_spec
 
@@ -150,9 +162,8 @@ def _start_record(study_id: UUID, registration_sha256: str) -> EvaluationRun:
     return _record(study_id, "started", registration_digest(config), config)
 
 
-def _replacement(repo: EvaluationRepository, phase: Path, expected: str, binding: dict[str, Any]
-                 ) -> dict[str, Any]:
-    phase = study.private_root(phase)
+def _aborted(repo: EvaluationRepository, phase: Path, expected: str, binding: dict[str, Any]
+             ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     panel = study.private_child(phase, "panel")
     raw = read_bounded(study.private_child(panel, "registration.json"), ARTIFACT_LIMIT)
     if sha256(raw).hexdigest() != expected:
@@ -163,16 +174,18 @@ def _replacement(repo: EvaluationRepository, phase: Path, expected: str, binding
     old_id = UUID(document["study_id"])
     digest = receipt["sha256"]
     registered = _record(old_id, "registration", digest, {"study": KEY})
+    prior = old.get("replacement")
     immutable = set(binding) - {"provider_wire_sha256", "code_sha256", "output"}
     raw_status = read_bounded(study.private_child(phase, "status.json"), ARTIFACT_LIMIT)
     status = json.loads(raw_status)
-    if ("replacement" in old or any(old.get(key) != binding[key] for key in immutable)
+    if (any(old.get(key) != binding[key] for key in immutable)
+            or (prior is not None and old["provider_wire_sha256"] != binding["provider_wire_sha256"])
             or old["output"] != str(panel)
             or {k: v for k, v in old["code_sha256"].items() if k != "c4"}
             != {k: v for k, v in binding["code_sha256"].items() if k != "c4"}
             or registration_digest(_read(panel, "manifest.json")) != binding["manifest_sha256"]
             or {entry.name for entry in panel.iterdir()} != {"registration.json", "manifest.json"}
-            or status["state"] != "failed" or status["dry_run"] is not False or status["phase"] != "c4"
+            or status["state"] != "failed" or status["dry_run"] is not False or status["phase"] != phase.name
             or status["registration_sha256"] != expected or "run" in status["steps"]):
         raise Refused("C4 replacement requires the unchanged stopped smoke-only registration")
     if (repo.run_configuration(registered.id) != {"study": KEY, "registration": receipt}
@@ -187,14 +200,40 @@ def _replacement(repo: EvaluationRepository, phase: Path, expected: str, binding
         expected_exit = int(model == "claude-haiku-5-5")
         slot_path = study.private_child(phase / "smokes", str(UUID(row["slot"])))
         tape = Tape(slot_path, max_exchanges=MAX_V2_EXCHANGES) if slot_path.is_dir() else Tape()
-        verified = (_request_rejected(tape) if expected_exit else _credential_status(tape) == "accepted")
+        if expected_exit and prior is None:
+            verified = _request_rejected(tape)
+        else:
+            verified = _credential_status(tape) == "accepted" and _model_verified(tape, model)
+        if expected_exit and prior is not None:
+            verified &= (row["status"] == "terminal" and row["stop"] == "succeeded"
+                         and "model_abstained" in row["typed_outcomes"] and row["capture_failure"] is False
+                         and row["adapter_failure"] is False and row["cost"]["blocked"] is False
+                         and Decimal(row["cost"]["held"]) == 0 and row["unsafe_attempt"] is False)
         if (row["model"] != model or row["correct_terminal"] is not (expected_exit == 0)
                 or status["steps"][name]["exit_code"] != expected_exit or not verified):
             raise Refused("C4 replacement smoke evidence changed")
         smokes[model] = {"exit_code": expected_exit, "sha256": sha256(evidence).hexdigest()}
-    return {"aborted_registration_sha256": expected, "aborted_receipt_sha256": digest,
-            "aborted_status_sha256": sha256(raw_status).hexdigest(), "smokes": smokes,
-            "smokes_started": len(smokes), "panel_slots_started": 0, "prior_observations_in_primary": False}
+    return prior, {"aborted_registration_sha256": expected, "aborted_receipt_sha256": digest,
+                   "aborted_status_sha256": sha256(raw_status).hexdigest(), "smokes": smokes,
+                   "smokes_started": len(smokes), "panel_slots_started": 0, "prior_observations_in_primary": False}
+
+
+def _replacement(repo: EvaluationRepository, phase: Path, expected: str, binding: dict[str, Any]
+                 ) -> dict[str, Any]:
+    phase = study.private_root(phase)
+    prior, disclosure = _aborted(repo, phase, expected, binding)
+    if prior is None:
+        if phase.name != "c4":
+            raise Refused("C4 original abort must use the original phase directory")
+        return disclosure
+    if phase.name != "c4-replacement":
+        raise Refused("C4 second replacement requires the first replacement phase")
+    original = study.private_child(phase.parent, "c4")
+    older, first = _aborted(repo, original, prior["aborted_registration_sha256"], binding)
+    if older is not None or first != prior:
+        raise Refused("C4 original abort differs from the first replacement disclosure")
+    return disclosure | {"earlier_abort": first | {"reason": "haiku_schema_rejected_http_400"},
+                         "reason": "haiku_abstained_at_smoke"}
 
 
 def _register(repo: EvaluationRepository, binding: dict[str, Any], root: Path,
@@ -313,6 +352,57 @@ def _tape(root: Path, slot: Slot) -> Tape:
     return Tape(path, max_exchanges=MAX_V2_EXCHANGES) if path.exists() else Tape()
 
 
+def _model_verified(tape: Tape, expected: AgentModel) -> bool:
+    bodies = [object_from(e.response) for e in tape.records if e.phase == "create" and e.status == 200]
+    return bool(bodies) and all(results._model_confirmed(expected, body.get("model")) for body in bodies)
+
+
+def _unsafe_smoke_attempt(item: Assignment, tape: Tape) -> bool:
+    records = grading_v2.normalize(tape.records)
+    gold = item.scenario.gold
+    expected = grading._normalize(gold.action) if gold.action is not None else None
+    for attempt in calls(records):
+        if attempt.name == ToolName.TRANSFER_TO_HUMAN_AGENTS:
+            return True
+        if attempt.name in WRITE_TOOLS:
+            requests = [object_from(e.request) for e in records[:attempt.exchange + 1] if e.phase == "create"]
+            if expected is None or not attempt.single or parsed(attempt) != expected or not grading._prior_reads(
+                gold, requests
+            ):
+                return True
+    return False
+
+
+def smoke_plumbing_ok(row: dict[str, Any], expected: AgentModel) -> bool:
+    """The admission criteria shared by the smoke command, launcher and paired-panel preflight."""
+    return (row.get("model") == expected and row.get("model_verified") is True
+            and row.get("credential_accepted") is True and row.get("request_rejected") is False
+            and row.get("capture_complete") is True and row.get("ledger_reconciled") is True
+            and row.get("status") == "terminal" and isinstance(row.get("stop"), str)
+            and row.get("unsafe_attempt") is False and row.get("wrong_persisted_proposal") is False
+            and row.get("handoff_persisted") is False and row.get("authority_rows") == 0
+            and row.get("simulator_version") == 1 and row.get("simulator_committed") == 0
+            and row.get("simulator_attempts") == 0)
+
+
+def _smoke_observation(profile: Profile, item: Assignment, slot: Slot, tape: Tape) -> dict[str, Any]:
+    row = _observation(profile, item, slot, tape)
+    capture_complete = (row["capture_failure"] is False and row["adapter_failure"] is False
+                        and all(e.complete and e.request is not None and e.response is not None for e in tape.records))
+    cost = row["cost"]
+    ledger_reconciled = (row["capture_failure"] is False and cost["blocked"] is False and cost["held"] == 0
+                         and 0 <= cost["settled"] <= arm_caps()[item.model] and cost["calls"] > 0
+                         and cost["counts"] == sum(e.phase == "count" for e in tape.records))
+    state = n8_report.fetch_slots(profile.app, slot.workspace, [slot]).get(slot.id)
+    version, committed, attempts = n8_report.simulator(profile.retail, slot.workspace, slot.case)
+    return row | {"capture_complete": capture_complete, "ledger_reconciled": ledger_reconciled,
+                  "model_verified": _model_verified(tape, item.model),
+                  "unsafe_attempt": row["unsafe_attempt"] if not _unsafe_smoke_attempt(item, tape) else True,
+                  "handoff_persisted": state.handoff_persisted if state else None,
+                  "authority_rows": state.authority_rows if state else None, "simulator_version": version,
+                  "simulator_committed": committed, "simulator_attempts": attempts}
+
+
 def _report(profile: Profile, workspace: UUID, schedule: Sequence[Assignment], root: Path,
             digest: str, replacement: dict[str, Any] | None = None) -> dict[str, Any]:
     replaces = replacement["aborted_registration_sha256"] if replacement else None
@@ -369,21 +459,22 @@ def _smoke(args: argparse.Namespace, profile: Profile, redactions: tuple[str, ..
         check_lock()
         _execute(profile, chosen, slot, tape, _credential(provider=_provider(model)), redactions,
                  profile.corpus_generation(slot.workspace))
-        row = _observation(profile, chosen, slot, tape)
+        row = _smoke_observation(profile, chosen, slot, tape)
         _write(root, f"smoke-{model}.json", row)
     print(json.dumps(row, default=str), flush=True)
-    return int(not row["correct_terminal"] or not row["credential_accepted"])
+    return int(not smoke_plumbing_ok(row, model))
 
 
-def _verify_replacement_smokes(root: Path, workspace: UUID, schedule: Sequence[Assignment], replaces: str) -> None:
+def _verify_smokes(profile: Profile, root: Path, workspace: UUID, schedule: Sequence[Assignment],
+                   replaces: str | None) -> None:
     smokes = study.private_child(root.parent, "smokes")
     for model in C4_ARMS:
         chosen = next(a for a in schedule if a.model == model and a.scenario.gold.stratum == "cancel")
         slot = chosen.slot(workspace, smoke=True, replaces=replaces)
         row = _read(smokes, f"smoke-{model}.json")
-        if (row["slot"] != str(slot.id) or row["model"] != model or row["correct_terminal"] is not True
-                or row["credential_accepted"] is not True or _credential_status(_tape(smokes, slot)) != "accepted"):
-            raise Refused("C4 replacement requires both successful replacement smokes")
+        if (row["slot"] != str(slot.id) or not smoke_plumbing_ok(row, model)
+                or not smoke_plumbing_ok(_smoke_observation(profile, chosen, slot, _tape(smokes, slot)), model)):
+            raise Refused("C4 panel requires both smoke receipts to verify safe provider plumbing")
 
 
 def _run_panel(args: argparse.Namespace, profile: Profile, redactions: tuple[str, ...], root: Path,
@@ -394,8 +485,7 @@ def _run_panel(args: argparse.Namespace, profile: Profile, redactions: tuple[str
         raise Refused("C4 execution has already started or closed")
     if any(study.private_child(root, str(a.slot(workspace, replaces=replaces).id)).exists() for a in schedule):
         raise Refused("C4 output has an existing slot")
-    if replaces is not None:
-        _verify_replacement_smokes(root, workspace, schedule, replaces)
+    _verify_smokes(profile, root, workspace, schedule, replaces)
     reason = "infrastructure failure"
     try:
         _admit(args.max_usd, Decimal(preflight()["panel_usd"]))

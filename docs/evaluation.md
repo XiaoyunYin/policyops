@@ -155,10 +155,9 @@ Settled spend by role (sealed report, estimates at the pinned list prices):
 The agent role accounts for USD 1.082769 of the USD 1.141787 settled difference
 (94.8%). Haiku's agent was billed 1.84× Luna's input tokens over 1.08× the
 inferences. Each provider bills by its own token count. In the workbench
-provider panel below, Anthropic counted the identical first request at a median
-2.14× OpenAI's count, so the spend difference is consistent with token-counting
-differences as well as agent behaviour. The two were not separated on this
-benchmark. Haiku's agent also holds USD 0.004224 of unresolved liability.
+provider panel below, Anthropic's count of matched first requests was a median
+2.14× OpenAI's, so provider token counting is a plausible contributor to the
+spend difference. Its share was not isolated on this benchmark. Haiku's agent also holds USD 0.004224 of unresolved liability.
 
 Settled all-actor spend was **$4.0562674**: Luna $1.4572403 and Haiku $2.5990271,
 plus **$0.004224 held** for the unresolved Haiku inference. There were 7,481 settled,
@@ -2180,10 +2179,12 @@ request. Earlier tool calls in those slots were reads or policy searches.
 The Luna-tuned profile failed to transfer to Haiku on this development panel.
 
 **Provider-dependent input cap.** Every scenario panel caps each request at
-10,000 input tokens, checked against the provider's own count. The two
-providers count the same request differently. Across the 128 matched cases,
-Anthropic counted the identical first request at a median 2.14× OpenAI's
-count (range 2.128–2.144; for example 6,760 vs 3,158 tokens). Haiku
+10,000 input tokens, checked against the provider's own count plus a
+headroom of the greater of 10% or 256 tokens. The two providers count
+matched requests differently. Across the 128 matched cases, Anthropic's
+count of the first request (same instruction text and tool schemas,
+provider-specific payloads) was a median 2.14× OpenAI's (range
+2.128–2.144; for example 6,760 vs 3,158 tokens). Haiku
 therefore had far less room for tool results under the same cap. Haiku
 stopped at the cap in 12/128 slots, Luna in 0/128 (Luna's stops were 87
 waiting for approval, 38 succeeded, 2 invalid-reply caps and 1 call cap).

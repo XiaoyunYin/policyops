@@ -8,7 +8,7 @@
 
 PolicyOps is an LLM agent workbench for a simulated online retailer. A LangGraph agent reads
 customer and order facts through typed tools, searches the retail policy with BM25 in
-PostgreSQL for evidence it must quote, and proposes one cited action: a cancellation, a return
+PostgreSQL for quotable evidence, and proposes one action, which can carry verified policy quotes: a cancellation, a return
 or an address change. The model executes nothing. A deterministic gateway checks every retail
 read, proposed write and order target, the customer consents to the exact terms, a separate
 staff member approves the sealed proposal, and an idempotent ledger sends the write to the
@@ -69,7 +69,7 @@ MCP parity, the model cascade, reranker fine-tuning, canary monitoring and the
 ## How it works
 
 An operator opens a case. The LangGraph investigation reads business facts through the gateway
-and retrieves policy evidence, then presents a cited proposal. The customer must consent to its
+and retrieves policy evidence, then presents a proposal with any verified policy quotes. The customer must consent to its
 exact terms, and a separate authorized staff member must approve the sealed version. The
 execution service rechecks authority, sends the write to the retail simulator under a stable
 operation ID, and records a receipt or an explicit unresolved outcome.
@@ -126,13 +126,13 @@ deterministic gateway, not in any prompt.
 **Agent and tools**
 - Development traces showed why the baseline rarely acted: the authenticated lookup hid the user ID the next tool required, the wire schema omitted the leading `#` of order IDs, and validation notices named no field. The tool contract and the prompt were repaired together.
 - The first repaired profile reached 74/96 vs 2/96 on development and was still rejected: it made 2/24 unsafe attempts by cancelling the first matching order. One prompt revision was allowed. [Root-cause analysis](docs/rca-ambiguous-order-selection.md)
-- The revision still attempted a write on 2/16 held-out ambiguous cases, so the rule moved out of the prompt and into the gateway, which accepts only a customer-stated ID or a sole eligible order. Its cost is measured: 11 previously exact description-only proposals are now refused pending clarification. On the typed-outcome profiles (`tool-contract-v2` and later), the run ends in a typed clarification and staff relay the customer's choice; in a one-world live panel with scripted consent and approval, both resolvable branches reached receipts and five invalid replies had no effect.
+- The revision still attempted a write on 2/16 held-out ambiguous cases, so a stricter rule was added in the gateway, which accepts only a customer-stated ID or a sole eligible order; the prompt's read-every-order instruction remains. Its cost is measured: 11 previously exact description-only proposals are now refused pending clarification. On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification, when the run produces one, lets staff relay the customer's choice; in a one-world live panel with scripted consent and approval, both resolvable branches reached receipts and five invalid replies had no effect.
 - A terminal-outcome fix improved development outcomes (54/64 vs 44/64) and failed its pre-registered safety guard (1/12 vs 0/12), so it was reported as a failed confirmation and not promoted.
 - The Luna-tuned contract did not transfer to Claude Haiku 5.5 (1/128): 113 of its runs ended in plain text. Requiring a tool call raised it to 50/128. Its remaining failure modes included asking for information the customer had already given, abstaining instead of declining, citation-recording failures on returns, and input-token and invalid-reply caps.
 
 **Grounding and retrieval**
 - A correct action did not mean the reviewer saw the supporting clause (17/45 and 22/44 above), so grounding is measured separately from action accuracy.
-- Both workbench arms already had the full policy in the prompt; retrieval supplies the quotable evidence. Restoring the old all-terms search changed exact first proposals by −0.04 [−0.19, +0.10] on development, so the 3-to-171 gain is not a retrieval effect.
+- Both workbench arms already had the full policy in the prompt; retrieval supplies the quotable evidence. Restoring the old all-terms search within the first candidate changed exact first proposals by −0.04 [−0.19, +0.10] on development, no clear change; the held-out gain measures the combined profile revision.
 - All-terms lexical search rarely matched conversational queries; BM25 replaced it. On the sealed test, hybrid RRF did not beat dense retrieval.
 - The LLM judge missed its calibration gate (κ 0.398 against 0.60), so judge-based answer metrics stay descriptive; retrieval and citation claims use human relevance labels.
 - No GPT-6-Luna → Claude Haiku 5.5 cascade threshold qualified, and neither reranker fine-tuning recipe beat the base cross-encoder.
@@ -145,7 +145,7 @@ deterministic gateway, not in any prompt.
 **Operations**
 - Prompt caching cut cost to 0.254× but showed no latency gain, and the savings depend on traffic within the 30-minute TTL.
 - A Wilson-bound canary alert won the offline comparison (1 vs 16 firings per 100 noisy-healthy hours, slower detection). The shipped local rule remains the fixed threshold.
-- Live deployment surfaced five defects, all fixed: shared Lightsail names, bootstrap user-data and SSH setup, merged Compose networking, a missing PostgreSQL trust root, and CPU burst exhaustion from heavy health checks.
+- Live deployment surfaced five defects, all fixed: shared Lightsail names, bootstrap user-data and SSH setup, merged Compose networking, a missing PostgreSQL trust root, and heavy health checks that timed out on a burst-depleted host and were replaced with lightweight probes.
 
 ## Engineering decisions
 
@@ -158,7 +158,7 @@ deterministic gateway, not in any prompt.
 | Reserve worst-case cost and retain unknown bills | Conservative holds reduce availability; estimating a missing bill as zero would permit unaccounted spending | [Budget ledger](docs/architecture.md#model-configuration-and-usage-budgets), [accounting tests](tests/integration/test_budget_ledger.py) |
 | Pre-specified development studies, a registered holdout, strict pass^k | Errors remain failures in headline metrics; dropping errored trials or changing gates after results would bias selection | [Evaluation method](docs/evaluation.md#method), [statistics](evals/src/policyops_evals/studies/statistics.py) |
 | PostgreSQL jobs and a tenant-bound JSON checkpointer | Fewer services, explicit fencing and serializer maintenance; Redis/Celery and unrestricted object checkpoints add dependencies or authority | [Runtime](docs/architecture.md#investigation-graph-and-checkpoints), [checkpoint tests](tests/integration/test_checkpoints.py) |
-| Exact vector search, not an HNSW index | Linear scans, bounded to 10,000 chunks per generation. In a standalone 100,000-vector benchmark at 0.1% tenant visibility, a forced HNSW plan with iterative scans off recalled 0.017 (0.879–0.891 with iterative scans, at 73–134 ms p95), while the planner's exact plan kept 1.000 at 1.4 ms | [HNSW benchmark](docs/performance.md#filtered-hnsw-results-at-100000-vectors) |
+| Exact vector search, not an HNSW index | Linear scans, bounded to 10,000 chunks per generation. In a standalone 100,000-vector benchmark at 0.1% tenant visibility, a forced HNSW plan (`m=16`, `ef_construction=64`, `ef_search=160`) with iterative scans off had recall@10 0.017 (0.879–0.891 with iterative scans, at 73–134 ms p95), while the planner's exact plan kept 1.000 at 1.4 ms | [HNSW benchmark](docs/performance.md#filtered-hnsw-results-at-100000-vectors) |
 
 ## Stack
 

@@ -281,8 +281,9 @@ provider schema/lock checksum, current Docker apt candidates, and the SSH public
 accepted by Lightsail import (use RSA if the selected region rejects Ed25519). Bootstrap
 pins Docker Engine/CLI `5:29.7.2-1~ubuntu.24.04~noble`, containerd
 `2.4.2-4~ubuntu.24.04~noble`, Buildx `0.36.1-1~ubuntu.24.04~noble`, Compose
-`5.3.1-1~ubuntu.24.04~noble`. Engine/Compose match T38's verified versions and Buildx
-matches its 0.36 series; the Ubuntu host combination still needs live verification.
+`5.3.1-1~ubuntu.24.04~noble`. Engine/Compose match the locally verified versions and Buildx
+matches its 0.36 series. The 2026-11-15 replacement host completed this bootstrap and recorded
+Docker 29.7.2, Compose 5.3.1 and all five packages held.
 Engine 29.7.2 requires containerd >= 2.1.5 and `nftables`; apt installs the latter dependency.
 Installing that package does not select Docker's native nftables firewall backend.
 The operator fetched Docker's noble amd64 stable `Packages.gz` on 2026-11-14 and

@@ -10,7 +10,7 @@ PolicyOps separates what a model may suggest from what the system will do.
 4. Policy search returns evidence, and quotes are verified against stored evidence. [Reranking and citation grounding](#reranking-and-citation-grounding)
 5. A write becomes a sealed proposal; the customer consents to its exact terms and a separate reviewer approves it. [Proposal review](#proposal-review)
 6. Execution rechecks authority, sends the write under a stable operation ID and reconciles an unknown outcome by lookup. [Approved execution and reconciliation](#approved-execution-and-reconciliation)
-7. The gateway refuses an ambiguous order write. On the typed-outcome profiles (`tool-contract-v2` and later), the run ends in a typed clarification and staff relay the customer's choice to a follow-up investigation. [Order clarification and follow-up](#order-clarification-and-follow-up)
+7. The gateway refuses an ambiguous order write. On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification, when the run produces one, lets staff relay the customer's choice to a follow-up investigation. [Order clarification and follow-up](#order-clarification-and-follow-up)
 
 This page describes the implemented contracts, services and runtime boundaries. The application database (schema, roles, migrations) is described
 in [database.md](database.md), and OIDC/session authentication handlers and role dependencies in

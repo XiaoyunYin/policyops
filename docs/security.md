@@ -155,7 +155,7 @@ Advisory databases change daily; these are dated observations, not a standing gu
   shutdown limits do not establish a universal end-to-end deadline or confirmed cleanup of every resource.
 - A grounded quote is not entailment, policy truth or absence of model hallucination. Public benchmark tasks may
   have been in training data. The UI has jsdom coverage and two local real-browser OIDC/proxy/SSE flows with CSP/header checks
-  ([scope](evaluation.md#recovery-and-e07-correctness)); the deployed host passed scoped live HTTPS, header and Dex login checks ([deployment](deployment.md)), while broader browser and security testing remains open. No production readiness, internet exposure, independent penetration
+  ([scope](evaluation.md#recovery-and-e07-correctness)); the deployed host passed scoped live HTTPS, header and Dex login checks ([deployment](deployment.md)), while broader browser and security testing remains open. The demo is publicly reachable by design, with fictional data. No production readiness, independent penetration
   testing, legal clearance, zero-vulnerability claim or real-customer/real-commerce safety is asserted.
 
 ## MCP threat model and limits

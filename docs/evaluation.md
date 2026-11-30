@@ -321,8 +321,8 @@ below, and is excluded from CI fixtures. Its retained recordings were later
 reused offline, with no model calls, for the failure diagnosis, the
 order-target guard replay, the canary replay and the required-clause replay.
 Because that diagnosis informed a later profile revision, the split was then
-retired as a confirmation set, and the later fix was confirmed on a sealed
-development split instead. Default CI renders development text only.
+retired as a confirmation set, and the later fix was tested on a sealed
+development split instead, where it failed its safety guard. Default CI renders development text only.
 For private full-split generator reproducibility checks, the generator test
 provides the explicit `POLICYOPS_SCENARIO_FULL_GENERATION=1` opt-in.
 

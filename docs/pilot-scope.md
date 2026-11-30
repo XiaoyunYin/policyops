@@ -28,8 +28,8 @@ the team can reconcile against simulator state.
   plus handoff to a staffed queue when policy requires it.
 - Ambiguous multi-order requests are refused by the deterministic order-target
   rule, which accepts only a customer-stated order ID or a sole eligible order.
-  On the typed-outcome profiles (`tool-contract-v2` and later), the run ends with a
-  typed clarification; staff relay the customer's choice, and a follow-up
+  On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification,
+  when the run produces one, lets staff relay the customer's choice; a follow-up
   investigation may then propose a write that still needs fresh consent and approval.
 - Refunds, payments, model-written customer replies, real customer data, and live
   commerce are out of scope. So are high availability, point-in-time recovery,

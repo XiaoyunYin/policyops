@@ -33,7 +33,7 @@ also show where it still falls short.
 | [Live demo](https://52-11-210-0.sslip.io) | The review half of the workflow on a public host: open the seeded address-change proposal, enter simulated consent as the analyst, approve as the reviewer and see the receipt. [Sign-in details](docs/deployment.md#public-credentials-and-fixture-reset). | None; the host holds no provider keys |
 | [Recording: demo walkthrough](docs/assets/policyops-demo.webm) | The same review flow, recorded. | None |
 
-[![Watch a live GPT-6-Luna investigation](docs/assets/policyops-live-agent.png)](docs/assets/policyops-live-agent.webm)
+[policyops-live-agent.webm](https://github.com/user-attachments/assets/a243841c-6e7d-41f5-98ad-ed18fae52147)
 
 The demo runs on one host with fictional data, restricted demo roles, a nightly reset and
 no SLA. [`/release`](https://52-11-210-0.sslip.io/release) reports the serving commit.

@@ -280,7 +280,7 @@ intentional corpus reuse and alone do not exclude training queries. These exact-
 semantic overlap, and public benchmark/model-training contamination cannot be excluded. Human grounding qrels
 may omit other valid evidence, and human replies are not exact-match answer-correctness labels.
 
-An independent coordinator probe of 200 random queries found every gold span inside a qrel passage body
+A separate probe of 200 random queries found every gold span inside a qrel passage body
 (zero misses). Three target replies also occurred in the inputs because the human agent had said the same text
 earlier in the dialogue. This natural repetition is a data property, not pipeline target leakage; the probe
 does not establish exhaustive corpus coverage.

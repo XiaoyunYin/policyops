@@ -1,12 +1,24 @@
-# Architecture: retail contracts and domain rules
+# Architecture
+
+PolicyOps separates what a model may suggest from what the system will do.
+
+**The path of one request**
+
+1. A staff member opens a case and starts an investigation; a leased PostgreSQL job runs it. [Runs, leased jobs and event streaming](#runs-leased-jobs-and-event-streaming)
+2. The LangGraph investigation calls a model through a bounded provider adapter, under a usage budget. [Investigation graph and checkpoints](#investigation-graph-and-checkpoints) · [Model configuration and usage budgets](#model-configuration-and-usage-budgets)
+3. The graph validates every model tool call; retail reads and proposed writes pass through the deterministic gateway, which checks arguments, scope, the order target and policy rules. Policy search is routed to retrieval. [Policy and tool gateway](#policy-and-tool-gateway)
+4. Policy search returns evidence, and quotes are verified against stored evidence. [Reranking and citation grounding](#reranking-and-citation-grounding)
+5. A write becomes a sealed proposal; the customer consents to its exact terms and a separate reviewer approves it. [Proposal review](#proposal-review)
+6. Execution rechecks authority, sends the write under a stable operation ID and reconciles an unknown outcome by lookup. [Approved execution and reconciliation](#approved-execution-and-reconciliation)
+7. The gateway refuses an ambiguous order write. On the typed-outcome profiles (`tool-contract-v2` and later), the run ends in a typed clarification and staff relay the customer's choice to a follow-up investigation. [Order clarification and follow-up](#order-clarification-and-follow-up)
 
 This page describes the implemented contracts, services and runtime boundaries. The application database (schema, roles, migrations) is described
 in [database.md](database.md), and OIDC/session authentication handlers and role dependencies in
 [authentication.md](authentication.md). The case/message and review APIs, bounded investigation graph, approval continuation,
 execution/reconciliation services and web UI are implemented. The default Compose demo leaves
-model-driven investigation unconfigured and verifies a deterministic proposal through real
-consent, approval and execution. See [operations](operations.md), [evaluation](evaluation.md)
-and the [disposable-host load study](performance.md#n10-cloud-results) for the measured scope.
+model-driven investigation unconfigured and verifies a deterministic proposal through staff-entered simulated
+customer consent, approval and execution. See [operations](operations.md), [evaluation](evaluation.md)
+and the [disposable-host load study](performance.md#cloud-load-results) for the measured scope.
 Pure contracts do not authorize a runtime action; services establish
 current authority and database roles constrain persistence.
 
@@ -497,7 +509,7 @@ exact OpenAI Responses or Anthropic Messages request. It sends that request thro
 exactly (`openai` 3.40.0, `anthropic` 2.3.0, the newest version before the lock's supply-chain cutoff), and accounts
 for every physical request in the usage ledger.
 
-**Compatibility smoke history (2026-11-05).** All of it was user-approved and capped, with one count and one inference per
+**Compatibility smoke history (2026-11-05).** Every run was explicitly opted in and capped, with one count and one inference per
 case, no automatic retries and no fallback. Every case ran at low effort with cache mode `none`: Luna on the default
 tier, and Haiku on `standard_only` with thinking disabled.
 
@@ -743,7 +755,7 @@ timeout or cancellation during cleanup cannot lose a known bill.
 **Limits.**
 - The default operation caps (64 calls, USD 0.05) and the 180-second active window bound one job; larger jobs need
   explicitly larger server caps.
-- **Live compatibility smoke (2026-11-05).** One user-approved, capped request to OpenAI `text-embedding-3-small`
+- **Live compatibility smoke (2026-11-05).** One explicitly opted-in, capped request to OpenAI `text-embedding-3-small`
   (float, 1536 dimensions) ran against accepted commit `3a037abb`. The logical job had four ordered input positions:
   three distinct short synthetic texts (ASCII, Unicode, CRLF plus tab) and one duplicated position. Deduplication
   sent the three unique inputs in one physical provider request, with no provider count request and no retries; the
@@ -1554,7 +1566,9 @@ oversized or malformed diagnostic input is marked explicitly. Only fictional fix
 It records exception-group leaf types without messages. Diagnostics observe delivery and preserve the adapter's
 validation, billing and cleanup behavior; they never authorize execution or retain headers/full response bodies.
 
-### Bedrock InvokeModel contract (G7)
+<a id="bedrock-invokemodel-contract-g7"></a>
+
+### Bedrock InvokeModel contract
 
 `BEDROCK_REGISTRY` opts into `bedrock:us.anthropic.claude-haiku-5-5`, revision `pricing.2026-11-15.v1`. Existing registries,
 actor defaults and `SNAPSHOT_2026_11_05` retain their values. The fixed request is
@@ -1644,7 +1658,7 @@ are discarded in favor of fixed `http_NNN` classes.
 Primary references: [InvokeModel contract/errors](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html),
 [signer](https://github.com/boto/botocore/blob/1.43.120/botocore/auth.py),
 [static providers and full-chain alternatives](https://github.com/boto/botocore/blob/1.43.120/botocore/credentials.py).
-The profile uses the coordinator's us-west-2 Price List in-region **Standard** rows, effective 2026-10-01:
+The profile uses the us-west-2 Price List in-region **Standard** rows, effective 2026-10-01:
 input $0.11, output $0.55, cache write 5m $0.1375, cache write 1h $0.22 and cache read $0.011 per million tokens.
 These are the higher published tier. Reservation and settlement conservatively use them even if AWS bills
 geographic profiles at the source-region rate; this is an accounting assumption, not verified account billing.

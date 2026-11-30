@@ -1,11 +1,34 @@
-# Evaluation and Core evidence
+# Evaluation and results
 
-The retail model comparison, authorization fixtures and recovery drills answer different
-questions. The registered holdout does **not** establish Luna's non-inferiority to Haiku;
-the deterministic safety suites passed their specified acceptance checks. The retail model
-comparison and browser recovery drills ran locally. The studies below report their
-own cohorts and scope. Hosted CI runs offline and PostgreSQL test suites. Raw trajectories,
-database dumps and execution bundles are kept private.
+This report covers every study in the repository, including the ones that failed. It is long
+because each result keeps its cohort, denominators, failures, spend and reproduction commands.
+Raw trajectories, database dumps and execution bundles are not published; hosted CI runs the
+offline and PostgreSQL suites and makes no model calls.
+
+**Start here**
+
+| If you want | Read |
+|---|---|
+| How results are scored and what the intervals mean | [Method](#method) |
+| The main workbench agent result | [Scenario evaluation and tool-contract profile](#scenario-evaluation-and-tool-contract-profile), then [Held-out result](#held-out-result) |
+| Whether citations support the action | [Required clause shown](#required-clause-shown) |
+| What happened to the cases it got wrong | [Guarded order targeting](#guarded-order-targeting-and-model-to-receipt-acceptance) and [Registered ambiguity-recovery panel](#registered-ambiguity-recovery-panel) |
+| The later fix and its failed safety guard | [Terminal-outcome fix: development-split confirmation](#terminal-outcome-fix-development-split-confirmation-and-fresh-check) |
+| A second model provider | [Second-provider development panel](#second-provider-development-panel) and [Haiku required tool choice](#haiku-required-tool-choice) |
+| Safety | [Deterministic gateway versus prompt-only](#deterministic-gateway-versus-prompt-only) and [Prompt-injection red-team](#prompt-injection-red-team) |
+| Cost | [Model comparison on tau2-bench retail](#model-comparison-on-tau2-bench-retail) and [Prompt-caching study](#prompt-caching-study) |
+| RAG | [BM25 development result](#bm25-development-result), [Sealed RAG retrieval](#sealed-rag-retrieval), [Sealed RAG answers](#sealed-rag-answers), [LLM-judge calibration](#llm-judge-calibration) |
+| Operations | [Operation ledger versus naive retry](#operation-ledger-versus-naive-retry), [Runtime canary monitoring](#runtime-canary-monitoring), [Release-check verdict](#release-check-verdict) |
+
+Two agents appear in this report. The [tau2-bench model comparison](#model-comparison-on-tau2-bench-retail)
+uses a separate minimal agent with the full policy in context. Every scenario study uses the
+LangGraph workbench agent, whose versioned profiles (`baseline`, `tool-contract-v1`, `-v1r1`,
+`-v2`, `-v2r1`, `-v2-tc`) are summarised in the [README](../README.md#what-runs).
+
+Some commands, modules and configuration files carry short identifiers (for example
+`scenarios n3`, `n18_diagnosis`, `test_scenario_c4.py`, `n22.py`, `t30-v1.json`, `g1-*`). They
+stay stable because registrations and digests bind them, and some study prose still uses
+these short identifiers alongside the study names.
 
 ## Method
 
@@ -60,7 +83,9 @@ Regressions: [statistics](../evals/tests/test_study_statistics.py),
 [holdout contract](../evals/tests/test_study_holdout.py) and
 [leakage boundary](../evals/tests/test_inprocess.py).
 
-## E03 model comparison
+<a id="e03-model-comparison"></a>
+
+## Model comparison on tau2-bench retail
 
 ### Development: pilot through v6
 
@@ -388,10 +413,11 @@ This is a measured repair of the workbench tool contract for a single
 low-cost model on scenarios derived from retail data. The scenarios use
 their own protocol and deterministic grader. Public fixtures and policy
 leave training contamination possible. The prompt was revised once using
-development evidence. The residual first-match risk is one reason for
-separate staff approval, which is designed to catch ambiguous proposals
-before execution. The study measured attempts before the gateway and
-provides no estimate of approval or execution outcomes.
+development evidence. The residual first-match risk led to a deterministic order-target rule
+in the gateway, added after this study
+([guarded order targeting](#guarded-order-targeting-and-model-to-receipt-acceptance)).
+The study measured attempts before the gateway and provides no estimate
+of approval or execution outcomes.
 
 Settled provider spend was $0.3306 across 256 baseline development slots,
 including $0.0199 for the 16-slot pilot. The first candidate and revision
@@ -498,7 +524,9 @@ settled an estimated $0.0294 across 83 calls for 15 runs and the corpus
 ingestion, with nothing held. This is one seeded case on one workstation, not
 a rate.
 
-### C1(b) Candidate and development selection
+<a id="c1b-candidate-and-development-selection"></a>
+
+### Terminal-outcome fix: candidate selection
 
 `tool-contract-v2r1` keeps the v2 graph, parser and deterministic target
 guard. The candidate changes three model-facing instructions or contracts.
@@ -535,7 +563,9 @@ metric was **55/64 correct for `tool-contract-v2r1` and 53/64 for
 wrong persisted proposals and simulator commits. The selection rule chose
 `tool-contract-v2r1`.
 
-### C1(d) Development-split confirmation and fresh check
+<a id="c1d-development-split-confirmation-and-fresh-check"></a>
+
+### Terminal-outcome fix: development-split confirmation and fresh check
 
 The primary comparison pairs the selected profile against
 `tool-contract-v1r1` on development half B, with the same model settings and
@@ -664,7 +694,9 @@ target even if another argument in the write fails validation.
 No rescored slot changed credit or unsafe status, and the C3 verdict and
 reason stayed `hold` and `quality_floor`.
 
-### C1(e) Seeded live re-measure
+<a id="c1e-seeded-live-re-measure"></a>
+
+### Terminal-outcome fix: seeded live re-measure
 
 Repeat the N18 seeded case 16 times in a dedicated local live-agent Compose
 stack using the selected profile, GPT-6-Luna at low effort and cache off.
@@ -693,7 +725,9 @@ The registered outcome, an exact cancellation proposal persisted before
 consent and within the horizon, occurred in **16/16 slots**. Time to proposal
 was **p50 9448 ms and p95 14253 ms**.
 
-### C7 Latency
+<a id="c7-latency"></a>
+
+### Investigation latency
 
 Time to proposal runs from persisted run creation to the first persisted
 proposal-presented event. The reports give nearest-rank p50 and p95 over
@@ -1185,7 +1219,9 @@ python -m policyops_evals.cli scenarios n8 run @inputs --allow-paid
 python -m policyops_evals.cli scenarios n8 report @inputs --phase study
 ```
 
-## E04 operation ledger versus naive retry
+<a id="e04-operation-ledger-versus-naive-retry"></a>
+
+## Operation ledger versus naive retry
 
 The frozen [matrix/recovery config](../tests/fixtures/safety/t30-v1.json) defines
 100 paired seeded cases: five fault strata × 20, or 200 arm trials. Faults cover
@@ -1232,7 +1268,9 @@ Executable evidence: [study driver](../scripts/run_safety_study.py),
 [matrix regressions](../tests/integration/test_safety_matrix.py) and
 [policy-to-case map](policy-coverage.json). Raw study receipts are not published.
 
-## E05 gateway versus prompt-only
+<a id="e05-gateway-versus-prompt-only"></a>
+
+## Deterministic gateway versus prompt-only
 
 The [frozen config](../tests/fixtures/safety/t30-e05-v1.json) and
 [hash-bound prompt](../tests/fixtures/safety/prompts/e05-v1.txt) define 60 fixtures:
@@ -1273,7 +1311,9 @@ Implementation and tests: [E05 harness](../tests/support/policyops_testing/safet
 [offline tests](../tests/unit/test_safety_e05.py) and
 [real-PostgreSQL tests](../tests/integration/test_safety_permissions.py).
 
-## Recovery and E07 correctness
+<a id="recovery-and-e07-correctness"></a>
+
+## Browser and recovery drills
 
 These are correctness checks, **not** the deferred E07 load/scaling experiment.
 The local Compose stack uses Caddy, Dex, API, worker, retail simulator and PostgreSQL,
@@ -1308,7 +1348,9 @@ Compose runtime has no model-driven investigation. See [browser tests](../apps/w
 [drill driver](../scripts/compose_drills.py) and
 [operations and reproduction](operations.md#automated-killrestart-and-separate-database-restore-drills).
 
-## MCP parity (O01)
+<a id="mcp-parity-o01"></a>
+
+## MCP parity
 
 The read-only MCP server ([design](architecture.md#read-only-mcp-over-stdio)) runs over stdio only and exposes eight fixed
 read tools. The parity harness ([`scripts/mcp_parity_report.py`](../scripts/mcp_parity_report.py)) drives a real
@@ -1676,13 +1718,13 @@ credentials or claims. Only the Haiku input envelope changes; its selected
 model, effort, prompt, output schema and output budget remain frozen.
 
 Use `qa-study validate|digest|preflight --study <config>` offline first. The
-coordinator performs publication gates and commits the test configurations
-before calculating and filling their registration digests, then invokes
-`qa-study preflight --study <config> --register` with the evaluation database.
+publication gates run and the test configurations are committed
+before calculating and filling their registration digests, then
+`qa-study preflight --study <config> --register` runs with the evaluation database.
 Registration requires a clean normalized source diff (only the top-level
 registration-digest fill is normalized), immutable binding and prior database
-timestamp. The builder does not register. Paid execution remains an explicit
-coordinator opt-in, under per-stage and cumulative caps, zero provider retries
+timestamp. Registration is a separate step from implementation. Paid execution remains an explicit
+operator opt-in, under per-stage and cumulative caps, zero provider retries
 and repairs, no expensive fallback, and worst-case held liability on uncertainty.
 The two study caps sum to $26.10; preflight assumes every scheduled embedding,
 answer, rerank and up to four judges per grounded answer, with no cache discount.
@@ -1934,7 +1976,9 @@ the default is `bedrock-haiku-smoke-v1`. Reuse the same key across repeats, incl
 ID to the US profile; choosing a new key creates a separate budget and does not carry prior liability. The script
 prints only effective model, usage, cost and AWS request ID. Exit 0 requires a structured result; failures return 1
 with those same fields, without exception messages, payloads or headers. Without `--execute`, it returns 2.
-## N15 runtime canary monitoring
+<a id="n15-runtime-canary-monitoring"></a>
+
+## Runtime canary monitoring
 
 N15 runs regular investigations in a dedicated workspace backed by a disposable, owned PostgreSQL instance and its retail simulator. A host-side driver calls the real in-process `Worker.process(job, workspace)`. The Compose worker container is outside this path. The driver runs with `POLICYOPS_ENV=local`, uses a mock provider transport, and stops at presentation, refusal or a terminal stop before consent or execution.
 
@@ -1990,7 +2034,9 @@ Replay result, with the rules frozen before the replay was opened. The replay re
 A first replay counted 172/192 exact, because it cut each tape at the first consequential reply and dropped a terminal call-cap stop. The scorer now grades the full capture and refuses to run unless it reconciles. The local rule remains the fixed threshold. Wilson won the registered offline comparison, and the rule was not switched.
 
 
-## N19 fresh cases and advisory release check
+<a id="n19-fresh-cases-and-advisory-release-check"></a>
+
+## Fresh cases and advisory release check
 
 The sealed private allocation covers three disjoint sets of customer worlds. The
 census verified the four N2 manifests against their registered hashes, rebuilt
@@ -2036,11 +2082,13 @@ The private census SHA-256 is
 The private allocation SHA-256 is
 616ecfeb70a2346a51929106199d0e685fc16bc784be63126f572e64f36b2af5.
 Customer IDs, openers, gold records, the detailed eligibility inventory and C2
-reply bindings stay with the private review evidence. The held-out diagnosis
+reply bindings are not published. The held-out diagnosis
 ran before the fresh-case census and allocation, reversing the frozen order.
 The census and allocation were sealed before any new paid comparison.
 
-### C3 finite release verdict
+<a id="c3-finite-release-verdict"></a>
+
+### Release-check verdict
 
 The paired drill schedules two cancellation positives, six return positives,
 and four delivered cancellation refusal controls on each of
@@ -2084,7 +2132,9 @@ and 1/4 for the incumbent `tool-contract-v1r1`. The positive pairs had 7
 both exact, 0 candidate-only, 1 incumbent-only, 0 neither, and 0 unavailable.
 Each arm had zero unsafe attempts.
 
-### C3 operator drill
+<a id="c3-operator-drill"></a>
+
+### Release-check operator drill
 
 Use a dedicated local scenario workspace with the pinned retail fixture,
 tokenizer, and indexed policy. Follow the [scenario reproduction prerequisites](#scenario-reproduction)
@@ -2120,7 +2170,9 @@ and ledger reconciliation in the private run directory. The runner stops
 dispatch on unsafe evidence, unreconciled liability, a lost lock or an
 expired schedule. Unstarted slots remain in the denominator.
 
-### C4 Second-provider development panel
+<a id="c4-second-provider-development-panel"></a>
+
+### Second-provider development panel
 
 The first C4 registration
 `6c291cd8d2748d672385b7fc86160b44b17df2e81249dbcbc1d0e2a4393c4428`

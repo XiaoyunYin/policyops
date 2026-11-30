@@ -1,6 +1,6 @@
 """Server-owned actor configuration and budget caps (T10).
 
-Defaults follow PLAN §2 and §6.3:
+Defaults follow the project's design decisions:
 - the agent, user simulator and reranker use Luna with low effort;
 - the diagnostic judge uses Haiku with low effort;
 - embeddings use text-embedding-3-small at 1536 dimensions.
@@ -214,7 +214,7 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"
 
 
 class BudgetSettings(BaseSettings):
-    """Optional `POLICYOPS_BUDGET_*` overrides; anything not set keeps the PLAN default."""
+    """Optional `POLICYOPS_BUDGET_*` overrides; anything not set keeps the default."""
 
     model_config = SettingsConfigDict(env_prefix="POLICYOPS_BUDGET_", env_file=None, extra="forbid", frozen=True,
                                       hide_input_in_errors=True)

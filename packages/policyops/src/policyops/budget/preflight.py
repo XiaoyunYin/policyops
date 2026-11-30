@@ -5,7 +5,7 @@ authority.
 The manifest declares the upper bounds of one study (its tasks and trials) for each actor:
 - the request bounds;
 - the maximum **logical** calls per scenario;
-- the maximum repairs per logical call (at most 1, PLAN);
+- the maximum repairs per logical call (at most 1, by design);
 - the maximum retries per request.
 
 Each request (the original or a repair) may be retried, so the attempt bound per logical call is

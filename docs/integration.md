@@ -158,7 +158,7 @@ Use the frozen development environment and an external temporary root as in the 
 
 ```powershell
 python -B scripts/devenv.py uv run --frozen pytest tests/unit/test_helpdesk.py
-# Coordinator only. Requires the pinned owned PostgreSQL QA container and the frozen evaluator environment.
+# Operator only. Requires the pinned owned PostgreSQL QA container and the frozen evaluator environment.
 python -B scripts/devenv.py uv sync --project evals --frozen
 python -B scripts/devenv.py uv run --frozen pytest -m postgres tests/integration/test_helpdesk_contract.py tests/integration/test_app_privileges.py --tb=short
 ```
@@ -171,7 +171,9 @@ The REST timestamps include milliseconds. The rendered webhook carries an intege
 `updated_at` with whole seconds.
 [Tickets API](https://docs.zammad.org/en/latest/api/ticket/index.html) · [Articles API](https://docs.zammad.org/en/latest/api/ticket/articles.html) · [Webhook payload](https://admin-docs.zammad.org/en/latest/manage/webhook/payload.html)
 
-## Coordinator smoke on disposable stacks
+<a id="coordinator-smoke-on-disposable-stacks"></a>
+
+## Operator smoke on disposable stacks
 
 1. Use an unmodified checkout of upstream `zammad-docker-compose` tag `v17.5.10` and record the image digests.
    The 2026-11-25 smoke used this tag and `ghcr.io/zammad/zammad:7.2.3-0019` on one local instance. Allocate
@@ -280,7 +282,7 @@ The REST timestamps include milliseconds. The rendered webhook carries an intege
    if ($LASTEXITCODE -ne 0) { throw 'Zammad wiring failed' }
    ```
 
-   The coordinator rerun on 2026-11-25 verified the repaired `wire` command at `c75b79b` on one local
+   A rerun on 2026-11-25 verified the repaired `wire` command at `c75b79b` on one local
    instance (`zammad-docker-compose` `v17.5.10`, image `7.2.3-0019`). The command succeeded with
    `--disallowed-group-id`. The signed delivery from the allowed group was applied, and the disallowed
    group's delivery was rejected. The webhook uses
@@ -403,7 +405,7 @@ The REST timestamps include milliseconds. The rendered webhook carries an intege
    if ($LASTEXITCODE -ne 0) { throw 'Historical import inspection failed' }
    ```
 
-   The 2026-11-25 coordinator rerun verified this check on the same local instance and release. The plan
+   The 2026-11-25 rerun verified this check on the same local instance and release. The plan
    found one valid record and its digest matched the local CSV SHA-256. The run completed with one
    `accepted` row (`case_created`). Inspection showed one imported customer message, zero webhook events
    and zero write-backs. A resume with a changed export timestamp was refused with

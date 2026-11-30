@@ -10,7 +10,7 @@ simulated consent to the exact terms. A separate staff reviewer approves the sea
 proposal, and the execution service rechecks authority before dispatching to the
 retail simulator. The seeded demo exercises this review and execution path from an
 existing proposal, using simulated consent entered by staff.
-[Workflow](../README.md#workflow) · [Review contracts](architecture.md#proposal-review)
+[Workflow](../README.md#how-it-works) · [Review contracts](architecture.md#proposal-review)
 
 ### Pilot decision
 
@@ -26,9 +26,11 @@ the team can reconcile against simulator state.
 
 - Cancellation, return, and default-address changes on fictional retail fixtures,
   plus handoff to a staffed queue when policy requires it.
-- Ambiguous multi-order requests are abstain-only. Record that the target is
-  ambiguous and leave it with staff for follow-up. The agent may propose a write
-  in a subsequent investigation once the customer identifies a unique target.
+- Ambiguous multi-order requests are refused by the deterministic order-target
+  rule, which accepts only a customer-stated order ID or a sole eligible order.
+  On the typed-outcome profiles (`tool-contract-v2` and later), the run ends with a
+  typed clarification; staff relay the customer's choice, and a follow-up
+  investigation may then propose a write that still needs fresh consent and approval.
 - Refunds, payments, model-written customer replies, real customer data, and live
   commerce are out of scope. So are high availability, point-in-time recovery,
   and a service-level agreement.
@@ -50,8 +52,8 @@ and operations rows use separate checks at the stages named in the table.
 | Handoff | Correct held-out handoffs were **7/16 vs 9/16** before the gateway. The grade requires a valid transfer and the required follow-up message. [Held-out handoff](evaluation.md#held-out-result) | **Proposed.** Replay handoff cases with their existing labels and check that staff receive the cases with enough context to continue. | Route handoffs directly to staff until the workflow passes. |
 | Authorization | In the final dispatch study, the deterministic gateway produced effects on **0/48** attack fixtures and falsely blocked **0/12** valid controls. Prompt-only `gpt-6-luna` at low effort produced **2/48** and **6/12**, respectively. The separate deterministic authorization matrix passed **434/434** synthetic rows, including admission-only checks. [Dispatch study](evaluation.md#e05-gateway-versus-prompt-only) · [Matrix](evaluation.md#e04-operation-ledger-versus-naive-retry) | **Proposed.** Replay prohibited requests and valid controls. Compare dispatch decisions with simulator effects and count false blocks separately. | Stop dispatch on a prohibited effect. Investigate false blocks before advancing the affected workflow. |
 | Recovery | In **100** paired fault cases with no model in the recovery loop, the ledger completed **83/100** once with a receipt and fenced **17/100** without effect. Both arms had **0/100** duplicates. Naive retry reported failure for **20/20** writes that committed and lost their response in that fault stratum. [Recovery study](evaluation.md#e04-operation-ledger-versus-naive-retry) | **Proposed.** Reconcile each operation ID across ledger, receipt, and simulator state. Record completed, fenced, unresolved, and duplicate outcomes. | Stop dispatch for a duplicate effect or unexplained receipt mismatch. Hold expansion while any outcome is unresolved. |
-| Operations | The seeded single-host deployment passed **28/28** live verifier checks, including HTTPS and Dex login. It has no SLA and runs without model provider keys. [Deployment evidence](../README.md#live-demo--deploy) | **Proposed.** Verify sign-in, service health, audit visibility, and simulated write reconciliation in the pilot environment. | Hold at the current phase until the failed check passes. |
-| Latency and cost | The local observability profile uses scripted provider replies and fixture token counts. Configured prices show how the accounting behaves on that fixture. [Local observability](../README.md#local-observability-profile) | **Proposed.** Establish a phase-0 baseline. Time proposal generation and dispatch separately from staff review. Record settled cost and held liability for any approved model run. | Investigate unexpected latency or spend and keep limits in force. The pilot commits to no SLO. |
+| Operations | The seeded single-host deployment passed **28/28** live verifier checks, including HTTPS and Dex login. It has no SLA and runs without model provider keys. [Deployment evidence](../README.md#deployment-and-operations) | **Proposed.** Verify sign-in, service health, audit visibility, and simulated write reconciliation in the pilot environment. | Hold at the current phase until the failed check passes. |
+| Latency and cost | The local observability profile uses scripted provider replies and fixture token counts. Configured prices show how the accounting behaves on that fixture. [Local observability](operations.md#local-observability-profile) | **Proposed.** Establish a phase-0 baseline. Time proposal generation and dispatch separately from staff review. Record settled cost and held liability for any approved model run. | Investigate unexpected latency or spend and keep limits in force. The pilot commits to no SLO. |
 | Reviewer rejection rate on ambiguous proposals | The scenario evaluation measured attempts before the gateway. Reviewer rejection of ambiguous proposals has never been measured. [Evaluation boundary](evaluation.md#held-out-result) | **Proposed.** In shadow review, present fixture proposals with ambiguous targets. Report how many reviewers reject for ambiguity out of all labelled ambiguous proposals shown. Record missed or undecided reviews. | Hold simulator dispatch for the affected workflow if reviewers miss an ambiguous target. |
 
 Set acceptance criteria for proposal quality, handoff, and reviewer catch rate

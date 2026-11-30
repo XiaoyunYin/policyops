@@ -1,9 +1,8 @@
 # Local Compose operations
 
 For the optional public AWS profile, Terraform commands, public fictional credentials,
-TLS, reset and rollback procedures, see [deployment](deployment.md). That profile is
-offline preparation pending independent review and live drills; this page describes
-the accepted local stack.
+TLS, reset and rollback procedures, see [deployment](deployment.md), which records the live verification and the
+continuous-deployment drills. This page describes the local stack.
 
 This stack is a fictional, loopback-only showcase. It needs Docker Engine with Compose v2.24+, Linux amd64
 containers, network access **during builds**, and Python 3.12 with the frozen app dependencies for secret generation
@@ -256,7 +255,7 @@ Results and sanitized post-login traces are under `POLICYOPS_TEMP_DIR/tests/T38b
 Tracing starts after login; screenshots, DOM snapshots, sources and video are disabled. The sanitizer omits
 all resource bodies, strips headers/cookies/storage/URL queries and known generated secrets, then removes
 the raw ZIP even on parse failure. These limited traces support action/network timing, not full visual replay.
-They remain private review artifacts. A failed scenario may leave an active proposal; inspect/reset that
+They remain private artifacts. A failed scenario may leave an active proposal; inspect/reset that
 disposable stack instead of blindly retrying with a new ambiguous operation.
 The private reporter also removes generated credentials, session-header values and authentication URL queries
 from console/result diagnostics and automatically generated error-context text.
@@ -320,8 +319,8 @@ reconciled by lookup without resend; the stopped-writer same-cluster separate-da
 restore passed its selected data, grants, ownership, RLS and replay checks.
 See [the evidence report](evaluation.md#recovery-and-e07-correctness) for scope and limits.
 The default stack does not install model-driven investigation. The Compose stack and browser
-flows are not part of hosted CI. External TLS deployment, host-loss recovery and broader
-accessibility review remain unverified.
+flows are not part of hosted CI. External TLS and Dex login are verified on the demo host
+([deployment](deployment.md)); host-loss recovery and broader accessibility review remain unverified.
 
 ## Development setup
 

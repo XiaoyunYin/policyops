@@ -1,5 +1,5 @@
 """Tenant isolation as the actual runtime roles: forced RLS, composite foreign keys, pooled scope reset and the
-auth/evaluation role boundaries (PLAN D1/D5)."""
+auth/evaluation role boundaries."""
 
 from __future__ import annotations
 

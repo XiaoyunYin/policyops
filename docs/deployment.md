@@ -1,7 +1,13 @@
 # AWS public fictional demo
 
-**Status.** The demo was verified live on 2026-11-15 at `3609714` and observed
-reachable on 2026-11-21. That deploy reported a healthy release after 201 seconds
+**Status.** Continuous deployment was adopted during the 2026-11-23 to 24 drills. Since
+then the host considers eligible green runtime commits on `main` through
+[continuous deployment](#continuous-deployment), with a live verify gate and automatic
+same-schema rollback; [`/release`](https://52-11-210-0.sslip.io/release) reports the serving commit,
+and the [live drill results](#rollback-drill-and-trust) record promotion and rollback timings.
+
+**First deployment (historical).** The demo was first verified live on 2026-11-15 at
+`3609714`. That deploy reported a healthy release after 201 seconds
 with zero API, worker and retail restarts. `scripts/deploy_verify.py --allow-admin-ssh`
 passed 28/28 checks covering the certificate chain, headers, banners, HTTP redirect,
 `__Host-` cookies, Dex login, health and port reachability. From the admin network,
@@ -21,10 +27,10 @@ Docker rejected the overlay's `extra_hosts` combined with inherited
 The mapping now belongs to Caddy; a real Compose merge regression covers the failure.
 The next deploy, at `a4681dd`, reached API creation but restarted with `ServeConfigError`:
 the base profile selected `require` while deployment correctly required `verify-full`.
-No client had a mounted trust root. The coordinator's temporary explicit-root override
+No client had a mounted trust root. A temporary explicit-root override
 made API healthy with zero restarts and all dependency checks true; public `/`, `/healthz`
 and Dex discovery returned 200 over the ACME certificate. That was diagnostic evidence.
-The coordinator subsequently passed local Compose smoke and backup/restore drills at
+Local Compose smoke and backup/restore drills subsequently passed at
 `ae776c7`, including the runtime roles under verified TLS. Its next public deploy ran with
 exhausted CPU burst capacity, as described below. That attempt preceded the verified release above.
 
@@ -35,7 +41,7 @@ existing Compose services. Terraform provisions the instance, supplied SSH publi
 attached static IPv4, firewall and an account-wide $20 monthly Budget with 80% actual /
 100% forecast email alerts. Credentials use `AWS_PROFILE`; the provider does not receive
 keys in configuration. Terraform 1.15.8 and AWS provider 6.25.0 are exact pins. The
-coordinator generates and reviews `.terraform.lock.hcl` with network access.
+operator generates and reviews `.terraform.lock.hcl` with network access.
 Lightsail resource names share one per-region namespace across resource types: the
 instance is `policyops-demo`, key pair `policyops-demo-key`, and static IP `policyops-demo-ip`.
 
@@ -48,7 +54,7 @@ instance is `policyops-demo`, key pair `policyops-demo-key`, and static IP `poli
 | Included disk/transfer, no snapshots, no other AWS services | 0.00 incremental |
 | Headroom below $20 | 8.00 |
 
-These are coordinator-provided list-price assumptions, not a bill or guaranteed ceiling.
+These are list-price assumptions, not a bill or guaranteed ceiling.
 Tax, excess transfer, unattached IP, snapshots, backup destinations and unrelated account
 usage can add charges. Budget emails are delayed alerts, not a spending stop. Check the
 current regional bundle price/transfer allowance before apply; do not enable snapshots
@@ -72,7 +78,7 @@ do not assume a new or depleted host can sustain a build burst. Below-baseline u
 burst capacity; builds can consume it much faster than it accrues. RAM capacity and two
 advertised vCPUs do not establish sustained CPU headroom.
 
-Coordinator evidence from 2026-11-15, host at `ae776c7`: `BurstCapacityPercentage` was
+Evidence from 2026-11-15, host at `ae776c7`: `BurstCapacityPercentage` was
 0.0 from 19:40Z, aggregate `CPUUtilization` stayed near 20%, and `vmstat` steal was
 39–54%. Deploy exited 1 after 1,129 seconds, roughly seven times the earlier 155-second
 attempt. Worker, then retail, failed with `Health check exceeded timeout (8s)` without
@@ -109,7 +115,7 @@ paths against its baseline. These govern inputs and checkouts, not files generat
 inside Docker layers. No existing image audit bans `.pyc`; the Compose image policy
 now explicitly requires build-generated caches. No guard exemption or scratch-bytecode
 permission was added. Keep development `-B`/bytecode suppression and inspect actual
-image layers/packages during the coordinator smoke.
+image layers/packages during the operator smoke.
 
 `infra/compose/health.py` imports only the standard library. HTTP probes retain the
 2-second socket timeout, no proxies or redirects, exact URLs, HTTP 200 and JSON object
@@ -231,7 +237,7 @@ and reads the role password only inside the clean child shell (never in argv).
 `scripts/compose_secrets.py` creates a self-signed certificate with SAN `DNS:postgres`.
 The trust anchor is the server leaf itself (certificate pinning), not a public or private
 CA hierarchy. Connect to `postgres`, matching that SAN, and protect the host secret files:
-replacing this certificate changes the trusted identity. The coordinator verified that
+replacing this certificate changes the trusted identity. The operator verified that
 libpq accepts this certificate as a `verify-full` root. See the
 [libpq verification rules](https://www.postgresql.org/docs/17/libpq-ssl.html).
 
@@ -263,14 +269,14 @@ Do not claim measured capacity, uptime or load performance from static tests.
 
 ## Prerequisites and pins
 
-The user supplies an AWS profile with Lightsail/Budgets permissions (prefer a locally
+The operator supplies an AWS profile with Lightsail/Budgets permissions (prefer a locally
 authenticated short-lived session), an SSH key whose private half stays local, their
 current public IPv4 `/32`, and a budget alert email. No values go in chat or committed
 files. Terraform state/backup/plan and private tfvars live outside the checkout, protected
 by the operator's ACL. State includes user-data, public key and budget email; `sensitive`
 only hides display. No TLS private key, SSH private key or application secret enters state.
 
-Before apply the coordinator verifies `ubuntu_24_04` and `small_3_0` in the selected region,
+Before apply the operator verifies `ubuntu_24_04` and `small_3_0` in the selected region,
 provider schema/lock checksum, current Docker apt candidates, and the SSH public-key type
 accepted by Lightsail import (use RSA if the selected region rejects Ed25519). Bootstrap
 pins Docker Engine/CLI `5:29.7.2-1~ubuntu.24.04~noble`, containerd
@@ -279,7 +285,7 @@ pins Docker Engine/CLI `5:29.7.2-1~ubuntu.24.04~noble`, containerd
 matches its 0.36 series; the Ubuntu host combination still needs live verification.
 Engine 29.7.2 requires containerd >= 2.1.5 and `nftables`; apt installs the latter dependency.
 Installing that package does not select Docker's native nftables firewall backend.
-The coordinator fetched Docker's noble amd64 stable `Packages.gz` on 2026-11-14 and
+The operator fetched Docker's noble amd64 stable `Packages.gz` on 2026-11-14 and
 confirmed all five exact versions. Repeat before apply, keeping the fetched index as
 private evidence under the configured temporary root. From the checkout in PowerShell:
 
@@ -349,7 +355,7 @@ remains the management path. Verify the effective settings with `sudo sshd -T` l
 
 `aws lightsail get-instance-access-details` returned no `hostKeys` for this profile:
 AWS witnesses host keys only through browser SSH, which the operator `/32` rule blocks.
-The coordinator's decision is to record keys with `ssh-keyscan` from that `/32`, minutes
+The chosen procedure records keys with `ssh-keyscan` from that `/32`, minutes
 after creation, into a dedicated known_hosts file, then pin that file and require
 `StrictHostKeyChecking=yes` thereafter. This is **trust on first use**: an on-path attacker
 at first contact could supply substituted keys. Later strict checks detect a changed key;
@@ -360,12 +366,14 @@ On Windows, OpenSSH 9.5 `ssh-keyscan` fails with
 `unsupported KEX method sntrup761x25519-sha512`; use a newer OpenSSH (Git for Windows
 OpenSSH 9.9 worked). The sequence prepends Git's `usr\bin` to the process-local PATH
 and checks for OpenSSH 9.9 or later, so SSH, SCP, key scanning and the rollback drill
-use the same client build. The coordinator's pinned known_hosts file uses LF line endings.
+use the same client build. The pinned known_hosts file uses LF line endings.
 A `-o UserKnownHostsFile=` path containing spaces must be quoted
 **inside the option value**, as the command sequence below does. Use the same dedicated
 file for SSH, SCP and the rollback drill; disable global host-key lookup for these commands.
 
-## Coordinator command sequence
+<a id="coordinator-command-sequence"></a>
+
+## Provisioning command sequence
 
 From the reviewed checkout in PowerShell (paths below are operator-chosen external paths).
 Keep Terraform logging disabled; never publish state, saved plans, tfvars or raw cloud-init
@@ -448,7 +456,7 @@ terraform -chdir=infra/terraform/aws apply "$stateDir/ssh-recovery.plan"
 `admin_cidr` is also embedded in immutable instance user-data. Terraform targeting
 [includes dependencies](https://developer.hashicorp.com/terraform/cli/commands/plan#resource-targeting),
 including this instance, so **targeting alone does not prevent its replacement**.
-If the recovery plan proposes replacement, do not apply it. The coordinator must first
+If the recovery plan proposes replacement, do not apply it. The operator must first
 prepare a reviewed local recovery configuration that temporarily adds
 `lifecycle { ignore_changes = [user_data] }` to `aws_lightsail_instance.demo`, regenerate
 the plan, and verify that only the existing public-port rule changes. Restore the
@@ -463,7 +471,7 @@ trusted access from the old egress IP, run `sudo ufw allow from <new-ip>/32 to a
 `sudo ufw delete allow from <old-ip>/32 to any port 22 proto tcp`. Keep SSH restricted
 to the operator; never temporarily use `0.0.0.0/0`. If there is no retained session or
 access from the old IP, updating Terraform alone cannot bypass UFW: stop and arrange
-coordinator recovery from a verified backup/reprovisioning plan instead of promising
+operator recovery from a verified backup/reprovisioning plan instead of promising
 SSH recovery through the cloud firewall alone.
 
 The Lightsail browser SSH console requires port 22 allowed from AWS's browser-SSH IP

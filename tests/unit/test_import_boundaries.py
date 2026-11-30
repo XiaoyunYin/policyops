@@ -127,6 +127,12 @@ SCENARIO_IMPORTS = {
         "policyops.persistence.database", "policyops.persistence.evaluation", "policyops.persistence.records",
         "policyops.providers",
     },
+    # N22 composes the registered Haiku workbench with the existing provider and receipt/ledger boundaries.
+    "src/policyops_evals/scenarios/n22.py": {
+        "policyops.orchestration", "policyops.orchestration.profile", "policyops.persistence",
+        "policyops.persistence.budget", "policyops.persistence.database", "policyops.persistence.evaluation",
+        "policyops.persistence.records", "policyops.providers", "policyops.runtime.spec",
+    },
     "src/policyops_evals/scenarios/grading_v2.py": {
         "policyops.orchestration.investigation_prompt", "policyops.providers.canonical",
     },
@@ -159,6 +165,8 @@ SCENARIO_IMPORTS = {
     "tests/test_scenario_c4_pg.py": {
         "policyops.orchestration.profile", "policyops.persistence", "policyops.persistence.database",
     },
+    "tests/test_scenario_n22.py": {"policyops.orchestration", "policyops.orchestration.profile",
+                                   "policyops.persistence.evaluation", "policyops.providers.serialize"},
     "src/policyops_evals/scenarios/runtime.py": {
         # N3 composes the P1 profile through the same workbench entry point.
         "policyops.gateway.ports", "policyops.orchestration.profile",

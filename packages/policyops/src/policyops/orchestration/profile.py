@@ -36,6 +36,7 @@ class InvestigationProfileV2(StrEnum):
 
     TOOL_CONTRACT_V2 = "tool-contract-v2"
     TOOL_CONTRACT_V2R1 = "tool-contract-v2r1"
+    TOOL_CONTRACT_V2_TC = "tool-contract-v2-tc"
 
     @property
     def tool_contract(self) -> bool:

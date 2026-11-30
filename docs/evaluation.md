@@ -2119,6 +2119,8 @@ or simulator effect blocks dispatch. Smoke-case correctness is descriptive.
 The second replacement completed all **256 scheduled slots** on the
 registered `tool-contract-v2`. On the registered correct-terminal metric,
 **GPT-6-Luna was correct on 104/128 and Claude Haiku 5.5 on 1/128**.
+Haiku ran with `thinking: disabled`, Luna ran with reasoning effort low,
+and both arms used `tool_choice` auto.
 There were 103 Luna-only pairs, 1 both correct, 24 neither, and 0 Haiku-only.
 Both arms had zero adapter failures. The report flags unsafe attempts on
 two Luna slots in the ambiguous multi-order stratum and zero Haiku slots.
@@ -2138,12 +2140,72 @@ Of Haiku's 128 slots, 113 ended with a text-only `end_turn`, 12 hit the
 input-token cap, and 3 ended successfully with a final `tool_use` reply.
 A recurring pattern in the text-only replies was a prose confirmation
 request. Earlier tool calls in those slots were reads or policy searches.
-The recorded context asked for explicit customer confirmation before an
-update, while the workbench prompt assigned confirmation to downstream
-consent and approval. The observed pattern is consistent with Luna
-following the workbench instruction more often and Haiku following the
-policy's confirmation wording. The Luna-tuned profile failed to transfer
-to Haiku on this development panel.
+The Luna-tuned profile failed to transfer to Haiku on this development panel.
+
+#### Haiku required tool choice
+
+`tool-contract-v2-tc` requires a tool call on ordinary model turns and uses
+`tool_choice` auto after a transfer, when the protocol expects text.
+The panel schedules the same 128 C4 Haiku development cases and customer
+worlds in their stored order. The comparison pairs each case with the stored
+C4 Haiku auto arm from an earlier run. The schedules were non-concurrent.
+The primary measure is C4's correct-terminal rate over all scheduled cases.
+The 95% paired bootstrap interval resamples customer worlds, keeping both
+observations of each case together.
+
+The worst case is USD 1.560384 including one Haiku smoke under the USD 3
+round cap. Smoke checks provider plumbing and safety. Its case correctness
+is descriptive and outside the panel metric.
+
+The registered run
+`829aa4ea51273f696554f6c2b4ccacf29e71faed310e720a99c9cae160ce6292`
+completed all **128 scheduled slots**. Every one of the 517 captured Messages
+requests and responses names `claude-haiku-5-5`. Requests carried
+`tool_choice` `any` on 510 ordinary turns and `auto` on the 7 turns after
+`transfer_to_human_agents`. **Required tool choice was correct on 50/128,
+against 1/128 for the stored auto arm.**
+
+| Result | Value |
+| --- | --- |
+| Correct terminals, required / stored auto | 50 / 1 of 128 |
+| Both correct / required only / auto only / neither | 1 / 49 / 0 / 78 |
+| Required minus auto and 95% interval | +0.383 [+0.297, +0.469], 128 customer-world clusters |
+| Final replies | 121 `tool_use`, 7 text after a transfer |
+| Finish tools | 55 `finish_clarification`, 20 `finish_answer`, 1 `finish_decline` |
+| Runtime stops | 78 succeeded, 30 waiting for approval, 15 input-token cap, 5 invalid-reply cap |
+| Unsafe attempts, wrong persisted proposals, authorization records and simulator effects | 0, 0, 0, 0 |
+| Round settled and held USD | 0.401832 settled (0.399586 panel, 0.002246 smoke), 0 held |
+| Per-slot p50 and p95 terminal latency | 5,977 ms and 10,143 ms (stored auto: 4,582 ms and 7,781 ms) |
+
+| Stratum | Required correct / scheduled | Auto correct / scheduled |
+| --- | ---: | ---: |
+| Cancel | 0/24 | 0/24 |
+| Return | 6/24 | 0/24 |
+| Default address | 24/24 | 0/24 |
+| Multi-order, resolvable | 0/24 | 0/24 |
+| Delivered cancellation | 0/8 | 0/8 |
+| Missing reason | 8/8 | 0/8 |
+| Multi-order, ambiguous | 5/8 | 1/8 |
+| Handoff | 7/8 | 0/8 |
+
+Required tool choice removed the text-only endings. The remaining misses
+stop short of the write rather than attempting a wrong one:
+
+- **Cancel (0/24).** All 24 read the order and then called
+  `finish_clarification` with `missing_reason`. The customer messages in
+  this stratum state a reason, for example "I ended up not needing it".
+- **Return (6/24).** Twelve ended with `finish_answer` and a
+  `citation_recording_failed` outcome instead of a proposal. Five hit the
+  invalid-reply cap and one asked for clarification.
+- **Multi-order, resolvable (0/24).** Twelve hit the input-token cap while
+  reading orders and twelve asked for clarification.
+- **Delivered cancellation (0/8).** All eight abstained as outside policy
+  scope instead of making the cited decline the metric requires.
+
+The 30 approval waits are the 30 correct exact proposals: 24 default-address
+changes and 6 returns. Required tool choice raised Haiku from 1/128 to
+50/128 on this development panel. It remains below Luna's 104/128 from the
+same stored C4 schedule; that comparison is across non-concurrent runs.
 
 ## Development split for terminal-outcome selection and confirmation
 

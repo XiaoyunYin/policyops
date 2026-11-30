@@ -76,6 +76,24 @@ def add_parser(group: argparse.ArgumentParser) -> None:
             command.add_argument("--aborted-registration-sha256")
         command.set_defaults(handler=command_c4)
 
+    n22 = commands.add_parser("n22-haiku-tool-choice", help="Haiku required tool choice against the stored C4 auto arm")
+    n22_commands = n22.add_subparsers(dest="n22_command", required=True)
+    for name in ("preflight", "dry-run", "register", "smoke", "run", "report"):
+        command = n22_commands.add_parser(name)
+        if name != "preflight":
+            for option in ("reference", "manifests", "fixture-root", "policy-file"):
+                command.add_argument(f"--{option}", type=Path, required=True)
+        if name not in ("preflight", "dry-run"):
+            command.add_argument("--dsn-file", type=Path, required=True)
+            command.add_argument("--out", type=Path, required=True)
+        if name in ("preflight", "register"):
+            command.add_argument("--max-usd", type=Decimal, default=Decimal("3"))
+        if name == "register":
+            command.add_argument("--workspace", type=UUID, required=True)
+        if name in ("smoke", "run"):
+            command.add_argument("--allow-paid", action="store_true")
+        command.set_defaults(handler=command_n22)
+
     registration = commands.add_parser("register", help="Register the frozen N2 study and save its receipt")
     run = commands.add_parser("run", help="Run a registered dev repeat")
     report = commands.add_parser("report", help="Summarize the two registered dev repeats offline")
@@ -161,6 +179,15 @@ def command_c4(args: argparse.Namespace) -> int:
         return run(args)
     except Exception as error:
         return _error("c4 " + args.c4_command, error)
+
+
+def command_n22(args: argparse.Namespace) -> int:
+    try:
+        from policyops_evals.scenarios.n22 import run
+
+        return run(args)
+    except Exception as error:
+        return _error("n22-haiku-tool-choice " + args.n22_command, error)
 
 
 def command_n7(args: argparse.Namespace) -> int:

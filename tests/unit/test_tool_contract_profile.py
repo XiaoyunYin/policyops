@@ -4,6 +4,8 @@ import asyncio
 import json
 import time
 from typing import Any, cast
+from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine
@@ -14,9 +16,11 @@ from policyops.gateway.ports import GatewayScope, RetailPort
 from policyops.gateway.steps import Gateway
 from policyops.orchestration import investigation_prompt as prompt
 from policyops.orchestration.adapters import GatewayToolPort
+from policyops.orchestration.graph import Actions, InvestigationGraph
 from policyops.orchestration.mechanics import notice_text
 from policyops.orchestration.minimal import retail_catalog
 from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2
+from policyops.orchestration.state import InvestigationState
 from policyops.persistence.customer_authentications import AuthenticationConflict
 from policyops.providers.calls import Providers
 from policyops.providers.results import UNKNOWN, Evidence, openai_result
@@ -29,10 +33,11 @@ from policyops.runtime.spec import RuntimeCatalog, RuntimeSpec, binding
 from policyops_contracts.agent import ToolCallStep
 from policyops_contracts.clock import FixedClock
 from policyops_contracts.conversation import AgentLimits, AgentToolCall, RuntimeNotice, UserMessage
+from policyops_contracts.retail import TransferToHumanAgents
 from policyops_contracts.retail_service import FIXTURE_SHA256, OrderOutput, ReadResult, UserIdOutput
 from policyops_contracts.retrieval import RetrievalConfig, RetrievalScope, canonical_sha256
 from policyops_contracts.seeds import CustomerAuthentication
-from policyops_testing.agent_fakes import calls, fictional_policy
+from policyops_testing.agent_fakes import FakeKnowledge, ScriptedModel, calls, fictional_policy
 from policyops_testing.gateway_cases import EMAIL, NAME_ZIP, SCOPE, FakeRetail, MemorySessions, W, state
 
 
@@ -117,6 +122,38 @@ def test_revision_adds_exactly_the_order_selection_bullet() -> None:
     assert REVISION.lexical_mode == PROFILE.lexical_mode == "bm25"
     assert prompt.catalog(REVISION).digest() == prompt.catalog(PROFILE).digest() == (
         "d2ca96be2c7b2cf1cf3183863df458dcc8c9f58f214ddbbca92ac1425146625f")
+
+
+@pytest.mark.parametrize(("previous_step", "choice"), [
+    (None, "any"),
+    (ToolCallStep(call=TransferToHumanAgents(summary="Customer needs a human.")), "auto"),
+])
+def test_v2_tool_choice_uses_previous_step_at_the_real_model_boundary(
+        previous_step: ToolCallStep | None, choice: str,
+) -> None:
+    profile = InvestigationProfileV2.TOOL_CONTRACT_V2_TC
+    policy, limits = fictional_policy(), AgentLimits(consecutive_invalid=2)
+    model = ScriptedModel([calls("calculate", {"expression": "1+1"})])
+    state = InvestigationState(state_version=2, workspace_id=uuid4(), case_id=uuid4(), run_id=uuid4(),
+                               graph_sha256="1" * 64, prompt_sha256="2" * 64, config_sha256="3" * 64,
+                               transcript=(UserMessage(text="Please transfer me to a human."),),
+                               previous_step=previous_step)
+    graph = InvestigationGraph(model, FakeKnowledge(), Mock(spec=Actions), policy, limits, time.monotonic() + 10,
+                               lambda: None, profile=profile)
+    asyncio.run(graph.investigate(state))
+    actors = dict(DEFAULT_ACTORS)
+    actors["agent"] = ChatActor("agent", "claude-haiku-5-5", "low")
+    config = Configuration(actors=actors)
+    selected, = model.requests
+    original = prompt.request(policy, limits, state.transcript, profile=InvestigationProfileV2.TOOL_CONTRACT_V2)
+    assert selected.model_copy(update={"tool_choice": "auto"}) == original
+    wire = prepare(selected, config, "agent")
+    for raw in (wire.body, wire.count_body):
+        body = json.loads(raw)
+        assert body["tool_choice"] == {"type": choice, "disable_parallel_tool_use": True}
+        assert body["thinking"] == {"type": "disabled"}
+        assert body["output_config"] == {"effort": "low"}
+        assert all(tool["strict"] is False for tool in body["tools"])
 
 
 def test_v2r1_decline_uses_the_same_grounding_contract() -> None:

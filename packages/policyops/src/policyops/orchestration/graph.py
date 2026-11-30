@@ -189,7 +189,7 @@ class InvestigationGraph:
         try:
             report = await self.model.complete(prompt.request(self.policy, self.limits, state.transcript,
                 facts_text=json.dumps([f.model_dump(mode="json") for f in state.critical_facts], ensure_ascii=False,
-                                      separators=(",", ":")), profile=self.profile),
+                                      separators=(",", ":")), profile=self.profile, previous_step=state.previous_step),
                                                key=key, operation=AGENT_OPERATION, deadline=self.deadline)
         except asyncio.CancelledError:
             # A provider-originated cancellation is typed; external task cancellation is owned by the executor.

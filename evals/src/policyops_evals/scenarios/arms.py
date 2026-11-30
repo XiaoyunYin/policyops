@@ -65,6 +65,8 @@ COMPARISON = (Arm.BASELINE, Arm.CANDIDATE)
 ABLATIONS = (Arm.WITHOUT_PROMPT, Arm.WITHOUT_BM25)
 C4_PROFILE = InvestigationProfileV2.TOOL_CONTRACT_V2
 C4_ARMS: tuple[AgentModel, AgentModel] = ("gpt-6-luna", "claude-haiku-5-5")
+N22_MODEL: AgentModel = "claude-haiku-5-5"
+N22_PROFILE = InvestigationProfileV2.TOOL_CONTRACT_V2_TC
 
 
 def _all_terms(_: InvestigationProfile) -> str:

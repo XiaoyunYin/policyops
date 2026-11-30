@@ -6,11 +6,12 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from policyops.domain.retail_rules import ORDER_TARGETS
-from policyops.orchestration.mechanics import NOTICE_TEXT, provider_messages
+from policyops.orchestration.mechanics import NOTICE_TEXT, after_transfer, provider_messages
 from policyops.orchestration.minimal import POLICY_HEADING, prompt_text, retail_tools
 from policyops.orchestration.profile import InvestigationProfile, InvestigationProfileV2, InvestigationVersion
 from policyops.providers.bounds import preflight_fields
 from policyops.providers.tool_diagnostics import NOTICE_TABLE
+from policyops_contracts.agent import AgentStep
 from policyops_contracts.base import WireModel
 from policyops_contracts.conversation import AgentLimits, Entry, PolicyContext, ToolCatalog, ToolDescriptor
 from policyops_contracts.digest import sha256_hex
@@ -173,7 +174,8 @@ def digest(profile: InvestigationVersion = InvestigationProfile.BASELINE) -> str
 
 
 def request(policy: PolicyContext, limits: AgentLimits, transcript: tuple[Entry, ...], *,
-            facts_text: str = "[]", profile: InvestigationVersion = InvestigationProfile.BASELINE) -> ModelRequest:
+            facts_text: str = "[]", profile: InvestigationVersion = InvestigationProfile.BASELINE,
+            previous_step: AgentStep | None = None) -> ModelRequest:
     text = instructions(profile) + POLICY_HEADING + policy.text
     if facts_text != "[]":
         text += "\n[Trusted row facts, labeled data only; deterministic services authorize]\n" + facts_text
@@ -182,5 +184,7 @@ def request(policy: PolicyContext, limits: AgentLimits, transcript: tuple[Entry,
                                              parameters_schema_json=t.parameters_schema_json)
                                     for t in catalog(profile).all_tools())
     preflight_fields(text, messages, tools)
+    required = profile is InvestigationProfileV2.TOOL_CONTRACT_V2_TC and not after_transfer(previous_step)
     return ModelRequest(instructions=text, messages=messages, tools=tools,
-                        tool_choice="auto", max_output_tokens=limits.max_output_tokens, stream=False)
+                        tool_choice="required" if required else "auto",
+                        max_output_tokens=limits.max_output_tokens, stream=False)

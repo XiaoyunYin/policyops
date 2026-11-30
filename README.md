@@ -29,7 +29,7 @@ also show where it still falls short.
 
 | | What it shows | Model calls |
 |---|---|---|
-| [Recording: live agent](docs/assets/policyops-live-agent.webm) | GPT-6-Luna reads the customer and the order, searches the cancellation policy and proposes a cited cancellation. Staff enter simulated consent, a separate reviewer approves, and the retail simulator returns a verified receipt. Recorded on the opt-in [local live-agent profile](docs/deployment.md#local-live-agent-profile). | 6 calls, estimated USD 0.0022 |
+| Recording: live agent (plays below the table; [download](docs/assets/policyops-live-agent.webm)) | GPT-6-Luna reads the customer and the order, searches the cancellation policy and proposes a cited cancellation. Staff enter simulated consent, a separate reviewer approves, and the retail simulator returns a verified receipt. Recorded on the opt-in [local live-agent profile](docs/deployment.md#local-live-agent-profile). | 6 calls, estimated USD 0.0022 |
 | [Live demo](https://52-11-210-0.sslip.io) | The review half of the workflow on a public host: open the seeded address-change proposal, enter simulated consent as the analyst, approve as the reviewer and see the receipt. [Sign-in details](docs/deployment.md#public-credentials-and-fixture-reset). | None; the host holds no provider keys |
 | [Recording: demo walkthrough](docs/assets/policyops-demo.webm) | The same review flow, recorded. | None |
 

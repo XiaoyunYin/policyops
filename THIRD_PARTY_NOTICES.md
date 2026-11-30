@@ -181,7 +181,7 @@ license/notice texts and native libraries intact. Their frozen lock and this not
 from the unmodified installed environment (they are not statically linked into PolicyOps). Rebuild from the
 corresponding frozen lock to replace a library, observing its compatibility and license terms. Dependency sources
 and releases are identified by those locks: <https://pypi.org/project/psycopg/>,
-<https://pypi.org/project/psycopg-binary/>, <https://pypi.org/project/psycopg-pool/>,
+<https://pypi.org/project/psycopg-binary/>,
 <https://github.com/psycopg/psycopg>, <https://github.com/certifi/python-certifi>,
 <https://github.com/ijl/orjson> and <https://github.com/tqdm/tqdm>.
 
@@ -202,7 +202,7 @@ They do not claim complete legal clearance. Debian/Alpine base packages retain t
 records; do not strip those files during image optimization.
 
 The offline metadata inventory (`scripts/audit_licenses.py`, app environment and web lock) identifies
-`psycopg` 3.3.6, `psycopg-binary` 3.3.6 and `psycopg-pool` 3.3.3 as LGPL-3.0-only;
+`psycopg` 3.3.6 and `psycopg-binary` 3.3.6 as LGPL-3.0-only;
 `certifi` 2026.10.23 as MPL-2.0; `orjson` 3.13.0 as MPL-2.0 AND (Apache-2.0 OR MIT);
 and the web build tool `lightningcss` 1.33.0 and its platform packages as MPL-2.0.
 `caniuse-lite` 1.0.30001819 declares CC-BY-4.0. These are metadata observations, not a legal

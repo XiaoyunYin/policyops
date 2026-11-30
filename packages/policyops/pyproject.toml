@@ -15,7 +15,6 @@ dependencies = [
     # T11 local validation of structured results and tool arguments (bounded local refs only).
     "jsonschema==4.26.0",
     "langgraph>=1.2,<2",
-    "langgraph-checkpoint-postgres>=3.1,<4",
     # G4 (O01): official Model Context Protocol SDK for the read-only stdio tool facade.
     "mcp==2.3.0",
     "openai==3.40.0",

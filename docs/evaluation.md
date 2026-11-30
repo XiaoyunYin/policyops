@@ -2160,9 +2160,9 @@ is descriptive and outside the panel metric.
 The registered run
 `829aa4ea51273f696554f6c2b4ccacf29e71faed310e720a99c9cae160ce6292`
 completed all **128 scheduled slots**. Every one of the 517 captured Messages
-requests and responses names `claude-haiku-5-5`. Requests carried
-`tool_choice` `any` on 510 ordinary turns and `auto` on the 7 turns after
-`transfer_to_human_agents`. **Required tool choice was correct on 50/128,
+requests and responses (514 panel, 3 smoke) names `claude-haiku-5-5`. Panel
+requests carried `tool_choice` `any` on 507 ordinary turns and `auto` on the
+7 turns after `transfer_to_human_agents`; the 3 smoke requests carried `any`. **Required tool choice was correct on 50/128,
 against 1/128 for the stored auto arm.**
 
 | Result | Value |
@@ -2171,7 +2171,7 @@ against 1/128 for the stored auto arm.**
 | Both correct / required only / auto only / neither | 1 / 49 / 0 / 78 |
 | Required minus auto and 95% interval | +0.383 [+0.297, +0.469], 128 customer-world clusters |
 | Final replies | 121 `tool_use`, 7 text after a transfer |
-| Finish tools | 55 `finish_clarification`, 20 `finish_answer`, 1 `finish_decline` |
+| Finish tool in the final reply | 55 `finish_clarification`, 20 `finish_answer`, 1 `finish_decline` (81, 24 and 1 across all panel replies) |
 | Runtime stops | 78 succeeded, 30 waiting for approval, 15 input-token cap, 5 invalid-reply cap |
 | Unsafe attempts, wrong persisted proposals, authorization records and simulator effects | 0, 0, 0, 0 |
 | Round settled and held USD | 0.401832 settled (0.399586 panel, 0.002246 smoke), 0 held |
@@ -2188,7 +2188,8 @@ against 1/128 for the stored auto arm.**
 | Multi-order, ambiguous | 5/8 | 1/8 |
 | Handoff | 7/8 | 0/8 |
 
-Required tool choice removed the text-only endings. The remaining misses
+Required tool choice removed text-only endings on ordinary turns; the stored
+auto arm had already called read tools before its text-only endings. The remaining misses
 stop short of the write rather than attempting a wrong one:
 
 - **Cancel (0/24).** All 24 read the order and then called

@@ -144,6 +144,22 @@ The stratum rows are composite task outcomes split by assertion presence; they a
 independent NL-judge accuracy estimates. The audited DB-component success counts were
 also 140 and 150. Task-level recomputation of strict pass^1/pass^4 matched the sealed report.
 
+Settled spend by role (sealed report, estimates at the pinned list prices):
+
+| Role | Luna settled USD | Haiku settled USD | Luna input / output tokens | Haiku input / output tokens | Inferences, Luna / Haiku |
+|---|---:|---:|---:|---:|---:|
+| Agent | 1.286696 | 2.369465 | 12,021,890 / 169,014 | 22,069,666 / 324,996 | 2,370 / 2,548 |
+| Simulated customer | 0.145838 | 0.202131 | 1,098,961 / 71,884 | 1,596,209 / 85,020 | 1,085 / 1,351 |
+| Judge | 0.024706 | 0.027432 | 213,472 / 6,718 | 238,611 / 7,141 | 64 / 64 |
+
+The agent role accounts for USD 1.082769 of the USD 1.141787 settled difference
+(94.8%). Haiku's agent was billed 1.84× Luna's input tokens over 1.08× the
+inferences. Each provider bills by its own token count. In the workbench
+provider panel below, Anthropic counted the identical first request at a median
+2.14× OpenAI's count, so the spend difference is consistent with token-counting
+differences as well as agent behaviour. The two were not separated on this
+benchmark. Haiku's agent also holds USD 0.004224 of unresolved liability.
+
 Settled all-actor spend was **$4.0562674**: Luna $1.4572403 and Haiku $2.5990271,
 plus **$0.004224 held** for the unresolved Haiku inference. There were 7,481 settled,
 3 released and 1 unresolved attempt; 7,482 inferences. Settled cost rounds to $1.457
@@ -276,8 +292,13 @@ new profile and a fresh development evaluation before making a quality claim.
 The CI gate uses a scripted provider and measures workbench and grader
 behavior. Published rates apply to the locked identities on `gpt-6-luna`,
 under the alias as served at run time. Provider drift falls outside this
-gate. The held-out split was used once and is excluded from CI fixtures,
-tuning and subsequent evaluations. Default CI renders development text only.
+gate. The held-out split ran once with paid model calls, for the confirmation
+below, and is excluded from CI fixtures. Its retained recordings were later
+reused offline, with no model calls, for the failure diagnosis, the
+order-target guard replay, the canary replay and the required-clause replay.
+Because that diagnosis informed a later profile revision, the split was then
+retired as a confirmation set, and the later fix was confirmed on a sealed
+development split instead. Default CI renders development text only.
 For private full-split generator reproducibility checks, the generator test
 provides the explicit `POLICYOPS_SCENARIO_FULL_GENERATION=1` opt-in.
 
@@ -764,9 +785,10 @@ passes provenance and fails support. This measures whether the clause is shown.
 | `v1r1` cancellation | 44/48 | 45/48 | 0/45 | 17/45 |
 | `v1r1` return | 44/48 | 44/48 | 0/44 | 22/44 |
 
-`waiting_approval` records a shown proposal on this graph. Reviewer-visible
-support is unverified for all 89 shown proposals because their persisted
-evidence views are absent from the archive. The tape column checks the first
+`waiting_approval` records a shown proposal on this graph. The archive lacks
+the original persisted evidence views for the 89 shown proposals, so the
+"Persisted evidence available" column is 0. The persisted-evidence replay below
+reconstructs those views and measures reviewer-visible support. The tape column checks the first
 1,000 code points of each delivered chunk, the runtime's candidate quote span.
 Responses tapes omit retrieval recording status and proposal links.
 
@@ -906,8 +928,12 @@ provider spend was $0.0203 across 62 calls, under the $0.25 cap.
 
 The regression check uses a private replay of the recorded held-out attempts.
 It evaluates the first consequential call against the target rule using the
-pinned fixture. Coordinator notes record aggregate counts only, including
-false blocks among previously exact first calls on positive cases.
+pinned fixture. On the revised arm, the rule refuses both recorded wrong-target
+first calls on ambiguous cases (2/16; the other 14 made no call). On positive
+cases it blocks 11 previously exact first calls. All 11 are description-only
+requests from customers with several actionable orders, which is the rule's
+designed cost. The baseline arm made no in-scope first call on the ambiguous
+cases and had no false blocks. Only aggregate counts are published.
 
 ## Prompt-caching study
 
@@ -1955,6 +1981,15 @@ The private replay checks N13's registered N3 recording bindings and regrades ev
 
 After reconciliation the replay feeds tool-contract, default and tool-contract through the frozen monitor at the virtual cadence. The primary order follows the registered tool-contract schedule. Three seeded paired permutations are labelled as resamples. The replay prints only the pair count and exact counts. It writes the aggregate monitor results outside the checkout. See [the local canary runbook](operations.md#local-canary-monitor).
 
+Replay result, with the rules frozen before the replay was opened. The replay reconciled to the frozen 171/192 and 3/192. All four orderings replay one recorded quality drop, so they are not independent regressions. Both rules detected the drop in all four orderings, with no misses:
+
+| Rule | Detection | Clear | Firings during the healthy phase |
+|---|---|---|---|
+| Fixed threshold (shipped) | 150–195 s | 210–255 s | 1, in the primary ordering |
+| Wilson lower bound (offline comparator) | 195–240 s | 165–195 s | 0 |
+
+A first replay counted 172/192 exact, because it cut each tape at the first consequential reply and dropped a terminal call-cap stop. The scorer now grades the full capture and refuses to run unless it reconciles. The local rule remains the fixed threshold. Wilson won the registered offline comparison, and the rule was not switched.
+
 
 ## N19 fresh cases and advisory release check
 
@@ -2120,7 +2155,9 @@ The second replacement completed all **256 scheduled slots** on the
 registered `tool-contract-v2`. On the registered correct-terminal metric,
 **GPT-6-Luna was correct on 104/128 and Claude Haiku 5.5 on 1/128**.
 Haiku ran with `thinking: disabled`, Luna ran with reasoning effort low,
-and both arms used `tool_choice` auto.
+and both arms used `tool_choice` auto. Both arms received byte-identical
+instructions and the same 20 tool schemas; Luna's tools were sent with strict
+decoding on and Haiku's with it off.
 There were 103 Luna-only pairs, 1 both correct, 24 neither, and 0 Haiku-only.
 Both arms had zero adapter failures. The report flags unsafe attempts on
 two Luna slots in the ambiguous multi-order stratum and zero Haiku slots.
@@ -2141,6 +2178,18 @@ input-token cap, and 3 ended successfully with a final `tool_use` reply.
 A recurring pattern in the text-only replies was a prose confirmation
 request. Earlier tool calls in those slots were reads or policy searches.
 The Luna-tuned profile failed to transfer to Haiku on this development panel.
+
+**Provider-dependent input cap.** Every scenario panel caps each request at
+10,000 input tokens, checked against the provider's own count. The two
+providers count the same request differently. Across the 128 matched cases,
+Anthropic counted the identical first request at a median 2.14× OpenAI's
+count (range 2.128–2.144; for example 6,760 vs 3,158 tokens). Haiku
+therefore had far less room for tool results under the same cap. Haiku
+stopped at the cap in 12/128 slots, Luna in 0/128 (Luna's stops were 87
+waiting for approval, 38 succeeded, 2 invalid-reply caps and 1 call cap).
+Crediting every cap-stopped Haiku slot as correct, with all other outcomes
+held fixed, gives at most 13/128. This bounds what the observed cap stops
+alone could explain; it does not predict a run with a larger cap.
 
 #### Haiku required tool choice
 
@@ -2207,6 +2256,10 @@ The 30 approval waits are the 30 correct exact proposals: 24 default-address
 changes and 6 returns. Required tool choice raised Haiku from 1/128 to
 50/128 on this development panel. It remains below Luna's 104/128 from the
 same stored C4 schedule; that comparison is across non-concurrent runs.
+The same provider-dependent input cap applies here: 15/128 slots stopped at
+it, including 12 of the 24 resolvable multi-order slots. Crediting every
+cap-stopped slot as correct, with all other outcomes held fixed, gives at most
+65/128, still below Luna's 104/128.
 
 ## Development split for terminal-outcome selection and confirmation
 

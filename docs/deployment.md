@@ -868,6 +868,19 @@ either series. The longest readiness failure window spanned 32 seconds across
 17 consecutive failed samples (20:11:59–20:12:31 UTC). The legacy release did not
 serve `/release`, which accounts for the 271-second release failure window.
 
+Live drill results (one host, 2026-11-23 to 24; timings from the agent's audit
+log and the off-host prober):
+
+| Drill | Result |
+|---|---|
+| Unattended promotion after an explicit release of a tooling hold | Passed. Tick to promotion took 3 min 17 s: build 4.5 s, activation 33.0 s, verifier 28/28 checks in 0.9 s on the first attempt, soak 42/42 in 152.6 s. Push to promotion took 31.7 min, including main CI, one wait-for-CI tick, the hold and its release, and the poll interval. |
+| Docs-only commit | Passed. Skipped as non-runtime; no container restarted and the release identity did not change. |
+| Forced rollback (a failure verdict injected after the real gate passed) | Passed. Forced failure to verified restore took 3 min 0 s; tick to rolled back took 6 min 23 s. The commit was quarantined, the running image IDs equalled the recorded healthy IDs, and the agent was not frozen. Prober readiness gaps: 20 s during candidate activation, 12 s during the rollback. |
+| Nightly reset and the post-reset gate | Passed. The next tick re-ran the gate (28 checks in 0.9 s, soak 42 checks in 154.3 s) and cleared the reset marker. Readiness failed for 36 s during the reset's stack recreation. |
+
+These are single observations on one host, not an SLO. Deploys are in place,
+not zero-downtime.
+
 Anyone who can push to `main` controls the root-run release on this demo host.
 Protect `main`, require review of workflow and host-control changes, and
 disable force pushes. Trust extends to GitHub's control plane, the host's TLS

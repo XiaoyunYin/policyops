@@ -320,6 +320,8 @@ SCENARIO_IMPORTS = {
     },
     "src/policyops_evals/scenarios/n18_evidence.py": {"policyops.persistence.evaluation"},
     "src/policyops_evals/scenarios/proposal_grading.py": {"policyops.services.run_reads"},
+    # N23 scores retained tapes with the same pure policy check as application callers would use.
+    "src/policyops_evals/scenarios/n23_evidence.py": {"policyops.domain.evidence_check"},
     "src/policyops_evals/scenarios/c5_replay.py": {
         "policyops.auth.service", "policyops.persistence", "policyops.persistence.database",
         "policyops.persistence.evaluation",

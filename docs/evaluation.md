@@ -864,6 +864,49 @@ tries the selected `tool-contract-v2r1` half-B tapes (12 slots per stratum).
 The result reports supported / shown and exact persisted proposals /
 scheduled separately for cancellation and return.
 
+### Required-clause evidence check (offline counterfactual)
+
+The audit above raised a design question: should the workbench refuse to present a
+cancellation or return proposal whose verified quotes omit a governing policy clause,
+and hand the case to staff instead? Before changing product behaviour, the check was
+built as a pure function and scored offline against retained recordings, with no
+database and no model calls ($0).
+
+- **Which clauses apply** comes from the pinned policy rules, the action and its computed
+  effect, not from evaluation labels (`packages/policyops/src/policyops/domain/evidence_check.py`).
+  Two frozen tables were scored. `STRICT` requires three cancellation clauses (pending only,
+  order and reason, effect) and five return clauses. `AUDIT` is the historical audit's two
+  and four.
+- **Coverage** means one quote fully contains a clause's pinned line span. Fragments of
+  several quotes do not combine. Quote candidates are reconstructed from the delivered
+  chunks in each recording (`evals/src/policyops_evals/scenarios/n23_evidence.py`).
+- **Calibration first.** On the held-out `v1r1` recordings, `AUDIT` reproduced the
+  published 17/45 and 22/44, and every shown slot's covered clauses matched the persisted
+  replay above.
+
+Results on the development panels: half A (`v2`, `v2r1`), half B (`v1r1`, `v2r1`) and the
+GPT-6-Luna `v2` arm of the second-provider panel. All are GPT-6-Luna at low effort. Counts
+are slots; the second-provider panel reuses cases from both halves.
+
+| Action | Scheduled | Exact and shown today | Would be handed off / shown | Exact, shown and supported / scheduled |
+|---|---:|---:|---:|---:|
+| Cancellation, including resolvable multi-order cases | 144 | 121 | 103/121 | 18/144 |
+| Return | 72 | 67 | 36/67 | 31/72 |
+| All | 216 | 188 | 139/188 | 49/216 |
+
+`STRICT` and `AUDIT` decided identically on all 330 reconstructable writes, because the
+retriever delivers each policy section as one chunk. Every one of the 139 would-be
+handoffs had **no policy search before the write**; none came from a wrong section or a
+truncated quote. On the retired held-out `v1r1` set (descriptive only), the check would
+hand off 60/80 shown cancellations and 22/44 shown returns.
+
+**Decision.** A blocking gate would cut completed eligible cases from 188/216 to 49/216
+on development data without preventing a single wrong action, since deterministic rules
+already authorize every write. The gate was therefore not wired into the product; the
+check has no runtime caller. The finding points upstream: the agent often proposes
+without retrieving the policy it must cite. Making retrieval precede writes would need a
+new live-model evaluation, which is not part of this release.
+
 ### Scenario reproduction
 
 From the checkout root, use the locked evals environment with the app,

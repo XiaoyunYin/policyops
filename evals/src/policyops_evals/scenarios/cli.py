@@ -24,7 +24,10 @@ if TYPE_CHECKING:
 
 
 def add_parser(group: argparse.ArgumentParser) -> None:
+    from policyops_evals.scenarios import n23_evidence
+
     commands = group.add_subparsers(dest="scenario_command", required=True)
+    n23_evidence.configure(commands.add_parser("n23-evidence", help="Score required-clause evidence offline"))
     setup = commands.add_parser("setup", help="Prepare a scenario workspace and write the private smoke DSNs")
     setup.add_argument("--db-host", required=True)
     setup.add_argument("--db-port", type=int, required=True)

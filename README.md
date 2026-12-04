@@ -133,6 +133,7 @@ deterministic gateway, not in any prompt.
 **Grounding and retrieval**
 - A correct action did not mean the reviewer saw the supporting clause (17/45 and 22/44 above), so grounding is measured separately from action accuracy.
 - Both workbench arms already had the full policy in the prompt; retrieval supplies the quotable evidence. Restoring the old all-terms search within the first candidate changed exact first proposals by −0.04 [−0.19, +0.10] on development, no clear change; the held-out gain measures the combined profile revision.
+- A required-clause evidence gate was measured offline before shipping: on 216 development cases it would have handed off 139 of 188 correct shown proposals (completed cases 188 → 49), every one because the agent proposed without searching the policy first. It was not wired into the product. [Evidence check](docs/evaluation.md#required-clause-evidence-check-offline-counterfactual)
 - All-terms lexical search rarely matched conversational queries; BM25 replaced it. On the sealed test, hybrid RRF did not beat dense retrieval.
 - The LLM judge missed its calibration gate (κ 0.398 against 0.60), so judge-based answer metrics stay descriptive; retrieval and citation claims use human relevance labels.
 - No GPT-6-Luna → Claude Haiku 5.5 cascade threshold qualified, and neither reranker fine-tuning recipe beat the base cross-encoder.

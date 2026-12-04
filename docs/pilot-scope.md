@@ -122,7 +122,7 @@ handoff cases so a missed transfer has a visible outcome.
 Start with default-address changes. Add cancellation and then return when each
 workflow meets the agreed criteria in shadow review and passes the dispatch and
 recovery checks. Require simulated consent and separate staff approval for each
-write. Keep ambiguous requests abstain-only throughout this phase.
+write. Keep the deterministic order-target rule in force: ambiguous requests are refused pending clarification, with no description-based writes, throughout this phase.
 
 ## Risks and exit decision
 

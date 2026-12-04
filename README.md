@@ -22,7 +22,7 @@ PostgreSQL 17 / pgvector · React / TypeScript · MCP · OpenTelemetry · Docker
 Terraform (AWS) · GitHub Actions.
 
 **Headline:** on 192 held-out cases requiring an action, the revised GPT-6-Luna agent made
-**171 exact first proposals**; the baseline made 3. The [results](#headline-results) below
+**171 exact first proposals**; the baseline made 3 ([held-out result](docs/evaluation.md#held-out-result)). The [results](#headline-results) below
 also show where it still falls short.
 
 ## See it run
@@ -158,7 +158,7 @@ deterministic gateway, not in any prompt.
 | Reserve worst-case cost and retain unknown bills | Conservative holds reduce availability; estimating a missing bill as zero would permit unaccounted spending | [Budget ledger](docs/architecture.md#model-configuration-and-usage-budgets), [accounting tests](tests/integration/test_budget_ledger.py) |
 | Pre-specified development studies, a registered holdout, strict pass^k | Errors remain failures in headline metrics; dropping errored trials or changing gates after results would bias selection | [Evaluation method](docs/evaluation.md#method), [statistics](evals/src/policyops_evals/studies/statistics.py) |
 | PostgreSQL jobs and a tenant-bound JSON checkpointer | Fewer services, explicit fencing and serializer maintenance; Redis/Celery and unrestricted object checkpoints add dependencies or authority | [Runtime](docs/architecture.md#investigation-graph-and-checkpoints), [checkpoint tests](tests/integration/test_checkpoints.py) |
-| Exact vector search, not an HNSW index | Linear scans, bounded to 10,000 chunks per generation. In a standalone 100,000-vector benchmark at 0.1% tenant visibility, a forced HNSW plan (`m=16`, `ef_construction=64`, `ef_search=160`) with iterative scans off had recall@10 0.017 (0.879–0.891 with iterative scans, at 73–134 ms p95), while the planner's exact plan kept 1.000 at 1.4 ms | [HNSW benchmark](docs/performance.md#filtered-hnsw-results-at-100000-vectors) |
+| Exact vector search, not an HNSW index | Linear scans, [bounded to 10,000 chunks per generation](docs/architecture.md#retrieval-steps). In a standalone 100,000-vector benchmark at 0.1% tenant visibility, a forced HNSW plan (`m=16`, `ef_construction=64`, `ef_search=160`) with iterative scans off had recall@10 0.017 (0.879–0.891 with iterative scans, at 73–134 ms p95), while the planner's exact plan kept 1.000 at 1.4 ms | [HNSW benchmark](docs/performance.md#filtered-hnsw-results-at-100000-vectors) |
 
 ## Stack
 

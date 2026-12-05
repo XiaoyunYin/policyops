@@ -886,7 +886,9 @@ database and no model calls ($0).
 
 Results on the development panels: half A (`v2`, `v2r1`), half B (`v1r1`, `v2r1`) and the
 GPT-6-Luna `v2` arm of the second-provider panel. All are GPT-6-Luna at low effort. Counts
-are slots; the second-provider panel reuses cases from both halves.
+are slots: 216 slots over 72 distinct cases, because the second-provider panel reuses cases
+from both halves. "Exact" is each panel's registered criterion: the first-proposal grade
+for both halves, the persisted-proposal grade for the second-provider arm.
 
 | Action | Scheduled | Exact and shown today | Would be handed off / shown | Exact, shown and supported / scheduled |
 |---|---:|---:|---:|---:|
@@ -900,7 +902,7 @@ handoffs had **no policy search before the write**; none came from a wrong secti
 truncated quote. On the retired held-out `v1r1` set (descriptive only), the check would
 hand off 60/80 shown cancellations and 22/44 shown returns.
 
-**Decision.** A blocking gate would cut completed eligible cases from 188/216 to 49/216
+**Decision.** A blocking gate would cut completed eligible slots from 188/216 to 49/216
 on development data without preventing a single wrong action, since deterministic rules
 already authorize every write. The gate was therefore not wired into the product; the
 check has no runtime caller. The finding points upstream: the agent often proposes

@@ -1824,7 +1824,7 @@ WiCE). Five arms compared Haiku entailment with Luna entailment and Luna's
 upstream-adapted prompt, each Luna prompt at low and high effort. Before test,
 development selection preferred false-pass ≤ 0.10 and then higher pooled κ.
 
-| Development arm (400 items) | Balanced accuracy | κ | False-pass |
+| Development arm (400 items) | Macro balanced accuracy | Pooled κ | Pooled false-pass |
 |---|---:|---:|---:|
 | Haiku entailment (selected) | 0.714 | 0.432 | 0.068 |
 | Luna entailment, low effort | 0.685 | 0.375 | 0.105 |

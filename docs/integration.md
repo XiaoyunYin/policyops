@@ -7,8 +7,8 @@ through the database and worker logs. This connector is disabled on the public d
 
 Two disposable local Zammad stacks from the same image (`ghcr.io/zammad/zammad:7.2.3-0019`) supplied the
 compatibility evidence, each torn down after use. The first smoke test exposed four webhook and trigger mismatches
-that the contract tests had missed: the payload field names, an unquoted integer ticket ID, the timestamp format
-and the trigger condition. A rerun on a fresh stack verified the repaired `wire` command and signed intake. The
+that the contract tests had missed: the payload field names, missing quotes around the ticket-ID placeholder in the JSON template,
+the timestamp format and the trigger condition. A rerun on a fresh stack verified the repaired `wire` command and signed intake. The
 allowed group's delivery was applied and the disallowed group's delivery was rejected. Fixture tests cover the
 historical CSV import, and the rerun also imported one historical ticket exported from the real instance.
 

@@ -5,10 +5,12 @@ customer articles into a workspace case and posts a fixed internal note after th
 approved action. The browser shows imported messages as **Help desk ticket**. Operators inspect delivery status
 through the database and worker logs. This connector is disabled on the public demo.
 
-One disposable local Zammad instance (image `ghcr.io/zammad/zammad:7.2.3-0019`) supplied the compatibility evidence.
-The first smoke test exposed webhook and trigger mismatches. A rerun verified the repaired `wire` command and
-signed intake. The allowed group's delivery was applied and the disallowed group's delivery was rejected.
-Fixture tests cover the historical CSV import.
+Two disposable local Zammad stacks from the same image (`ghcr.io/zammad/zammad:7.2.3-0019`) supplied the
+compatibility evidence, each torn down after use. The first smoke test exposed four webhook and trigger mismatches
+that the contract tests had missed: the payload field names, an unquoted integer ticket ID, the timestamp format
+and the trigger condition. A rerun on a fresh stack verified the repaired `wire` command and signed intake. The
+allowed group's delivery was applied and the disallowed group's delivery was rejected. Fixture tests cover the
+historical CSV import, and the rerun also imported one historical ticket exported from the real instance.
 
 ## Field mapping
 

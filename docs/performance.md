@@ -14,7 +14,7 @@ Session 1 used release `1d70f97`. Both A/B arms used the same image from `ee5895
 
 The retail API and packaged worker used fictional data without provider or model calls. This cloud study did not measure approximate vector search. The standalone filtered HNSW benchmark below covers it.
 
-### W1 browse capacity
+### Browse capacity (W1)
 
 The table gives the p95 for successful browse requests, including partial observations from invalid trials. The study ran no qualifying soak, so these are short-run burst observations. Among passing 8 and 16 rps trials, estimated credit burn ranged from −0.43 to +2.76 percentage points/hour. Negative values indicate credit accrual.
 
@@ -36,11 +36,11 @@ The table gives the p95 for successful browse requests, including partial observ
 
 The three 8 rps repeats had a median p95 of 37.8 ms and a range of 30.5–38.0 ms, including the unverified repeat. The two passes at the 16 rps boundary had a median of 40.7 ms and a range of 36.0–45.5 ms. Peak sampled CPU steal reached 74.8% in the first 32 rps attempt and 77.3% in its replacement. Both attempts starved the sampler, whose subprocess timed out. The reporter treated the incomplete checker output from the first aborted 32 rps attempt as a correctness stop and withheld the formal bracket. The checker recorded no correctness violations in either attempt.
 
-### W2 stream hold
+### Stream hold (W2)
 
 All 50 SSE streams held through the test, with one reconnect per stream around 300 s. The checker reconciled event continuity with the database and recorded no violations. All 360 background browse requests succeeded at 2 rps with 58.4 ms p95. The stage is **unverified** because the PostgreSQL sampler series had a coverage gap.
 
-### W3 simultaneous batches
+### Simultaneous write batches (W3)
 
 Each batch ran with 2 rps of background browse traffic. Decision HTTP p95 includes all recorded decision attempts. Approval-to-terminal p95 describes the observed completions, including the partial samples in invalid trials.
 

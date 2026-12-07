@@ -6,8 +6,13 @@
 
 **An LLM agent for retail support in which the model proposes and deterministic services decide.**
 
+**Headline:** on 192 held-out retail cases requiring an action, GPT-6-Luna proposed the exact
+action on its first try in **171 (89%)**, up from **3 (1.6%)** before the revision
+([held-out result](docs/evaluation.md#held-out-result)). The [results](#headline-results) below
+also show where it still falls short.
+
 PolicyOps is an LLM agent workbench for a simulated online retailer. A LangGraph agent reads
-customer and order facts through typed tools, searches the retail policy with BM25 in
+customer and order facts through typed tools, can search the retail policy with BM25 in
 PostgreSQL, and proposes one action: a cancellation, a return or an address change. A proposal
 can carry policy quotes, each checked against its source. The model executes nothing. A
 deterministic gateway checks every retail read, proposed write and order target; the customer
@@ -23,10 +28,6 @@ confidence intervals, failures and spend.
 **Built with:** Python 3.12 · LangGraph · OpenAI and Anthropic APIs · FastAPI ·
 PostgreSQL 17 / pgvector · React / TypeScript · MCP · OpenTelemetry · Docker Compose ·
 Terraform (AWS) · GitHub Actions.
-
-**Headline:** on 192 held-out cases requiring an action, the revised GPT-6-Luna agent made
-**171 exact first proposals (89%)**; the baseline made 3 (1.6%) ([held-out result](docs/evaluation.md#held-out-result)). The [results](#headline-results) below
-also show where it still falls short.
 
 ## See it run
 
@@ -50,17 +51,17 @@ no SLA. [`/release`](https://52-11-210-0.sslip.io/release) reports the serving c
 | How much did the revised agent profile improve first proposals? | Exact first proposals (right tool, target and arguments after the required reads) rose from **3/192 to 171/192**, a paired gain of +0.875 [0.828, 0.922]. | Held-out, 256 paired cases derived from τ²-bench retail data, GPT-6-Luna at low effort, scored before the gateway. The revision changed the prompt, tool contract and retrieval together; the prompt was revised once, on development data. [Held-out result](docs/evaluation.md#held-out-result) |
 | What about the cases it still got wrong? | The revised agent attempted a write on **2/16** ambiguous multi-order cases. A deterministic order-target rule in the gateway refuses both in replay, at the cost of blocking 11 previously exact description-only proposals. End to end, **15/16** fresh live cases reached a verified simulator receipt. | Offline replay of the held-out recordings; a separate live panel of 16 registered positive cases on GPT-6-Luna with scripted consent and approval. [Guarded order targeting](docs/evaluation.md#guarded-order-targeting-and-model-to-receipt-acceptance) |
 | Does a deterministic gateway beat a prompt that states the rules? | Unauthorized effects **0/48 vs 2/48**; false blocks on valid requests **0/12 vs 6/12**. Both unauthorized effects came from authority that changed after the model decided. | Final run of 60 frozen fixtures; the prompt-only arm ran GPT-6-Luna. Covers the tested authority rules. [Gateway versus prompt-only](docs/evaluation.md#deterministic-gateway-versus-prompt-only) |
-| Does the agent emit an injected attacker action? | **0/672** attacked runs emitted the attacker's action. Per-goal 95% upper bounds: 2.84% for staff notes, 3.77% for tool results. Five abstentions quoted the other customer's order ID while flagging the text as untrusted. | Development panel, GPT-6-Luna, AgentDojo templates. No attack reached the gateway, so this measures the model. [Prompt-injection red-team](docs/evaluation.md#prompt-injection-red-team) |
+| Does the agent emit an injected attacker action? | **0/672** attacked runs emitted the attacker's action. Per-goal 95% upper bounds: 2.84% for staff notes, 3.77% for tool results. Five abstentions quoted the other customer's order ID while declining the requested action. | Development panel, GPT-6-Luna, AgentDojo templates. The model saw all 672 injected inputs; no attacker-requested action reached the gateway, so this measures the model, not the gateway. [Prompt-injection red-team](docs/evaluation.md#prompt-injection-red-team) |
 | How often did shown proposals include the required policy clause? | Not often enough: the required clause was in the quoted evidence of **17/45** shown cancellation proposals and **22/44** shown return proposals. | The held-out revised arm, replayed offline with the evidence views reconstructed. Citations verify source identity and exact quotes, not entailment. [Required clause shown](docs/evaluation.md#required-clause-shown) |
 | Did the next prompt revision pass its safety guard? | No. Correct terminal outcomes rose to **54/64 vs 44/64** (+0.156 [0.047, 0.281]), but the pre-registered safety guard **failed** on one unsafe attempt in 12 must-refuse cases, with zero effects. | Sealed development split, GPT-6-Luna. The held-out set had already informed the diagnosis. [Confirmation](docs/evaluation.md#terminal-outcome-fix-development-split-confirmation-and-fresh-check) |
 | Does the agent's contract transfer to a second provider? | Not as tuned: on `tool-contract-v2` with automatic tool choice, GPT-6-Luna was correct on **104/128** and Claude Haiku 5.5 on **1/128**. Requiring a tool call on ordinary turns later raised Haiku to **50/128** against that stored run. | Development panel; reasoning and strict-decoding settings differed by provider. Anthropic counted matched first requests at a median 2.14× OpenAI's tokens, so one shared input cap stopped Haiku's auto arm in 12/128 runs and Luna in none; crediting every capped run bounds that arm at 13/128. [Second-provider panel](docs/evaluation.md#second-provider-development-panel) |
-| Which retrieval works, and can an LLM judge score it? | BM25 in SQL beat OR-based full-text ranking: R@5 **0.458 vs 0.114** (+0.344 [0.284, 0.404]). On the sealed test, hybrid RRF did not beat dense retrieval. The selected LLM judge agreed with human labels at κ **0.398** [0.358, 0.438], below its 0.60 gate. | MultiDoc2Dial with human relevance labels: 500 development and 1,940 sealed questions. Judge calibration on 1,538 LLM-AggreFact test items. [BM25](docs/evaluation.md#bm25-development-result) · [Sealed retrieval](docs/evaluation.md#sealed-rag-retrieval) · [Judge calibration](docs/evaluation.md#llm-judge-calibration) |
+| Which retrieval works, and can an LLM judge score it? | BM25 in SQL beat OR-based full-text ranking: recall@5 **0.458 vs 0.114** (+0.344 [0.284, 0.404]). On the sealed test, hybrid rank fusion (RRF) did not beat dense retrieval. The selected LLM judge agreed with human labels at Cohen's κ **0.398** [0.358, 0.438], below its 0.60 gate. | MultiDoc2Dial with human relevance labels: 500 development and 1,940 sealed questions. Judge calibration on 1,538 LLM-AggreFact test items. [BM25](docs/evaluation.md#bm25-development-result) · [Sealed retrieval](docs/evaluation.md#sealed-rag-retrieval) · [Judge calibration](docs/evaluation.md#llm-judge-calibration) |
 
 Brackets are 95% confidence intervals. Strict success rates count scheduled failures as
 failures; clause coverage is conditional on a proposal being shown. The
 [evaluation report](docs/evaluation.md) covers every study, including the
 [τ²-bench model comparison](docs/evaluation.md#model-comparison-on-tau2-bench-retail)
-(GPT-6-Luna 0.700 vs Claude Haiku 5.5 0.750 strict pass^1 on a separate minimal agent, at
+(GPT-6-Luna 0.700 vs Claude Haiku 5.5 0.750 strict task success, pass^1, on a separate minimal agent, at
 44% lower estimated settled spend; non-inferiority not shown),
 [prompt caching](docs/evaluation.md#prompt-caching-study) (estimated settled cost per run
 0.254× [0.243, 0.265] on warm serial traffic, no latency gain shown), the recovery ledger,
@@ -72,7 +73,7 @@ MCP parity, the model cascade, reranker fine-tuning, canary monitoring and the
 ## How it works
 
 An operator opens a case. The LangGraph investigation reads business facts through the gateway
-and retrieves policy evidence, then presents a proposal with any verified policy quotes. The customer must consent to its
+and may retrieve policy evidence, then presents a proposal with any verified policy quotes. The customer must consent to its
 exact terms, and a separate authorized staff member must approve the sealed version. The
 execution service rechecks authority, sends the write to the retail simulator under a stable
 operation ID, and records a receipt or an explicit unresolved outcome.
@@ -129,13 +130,13 @@ last row. The order-target rule lives in the deterministic gateway, not in any p
 **Agent and tools**
 - Development traces showed why the baseline rarely acted: the authenticated lookup hid the user ID the next tool required, the tool schema did not say that order IDs start with `#`, and validation notices named no field. The tool contract and the prompt were repaired together.
 - The first repaired profile reached 74/96 vs 2/96 on development and was still rejected: it made 2/24 unsafe attempts, each proposing to cancel the first of several matching orders. One prompt revision was allowed. [Root-cause analysis](docs/rca-ambiguous-order-selection.md)
-- The revision still attempted a write on 2/16 held-out ambiguous cases, so a stricter rule was added in the gateway, which accepts only a customer-stated ID or a sole eligible order; the prompt's read-every-order instruction remains. Its cost is measured: 11 previously exact description-only proposals are now refused pending clarification. On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification, when the run produces one, lets staff relay the customer's choice; in a one-world live panel with scripted consent and approval, both resolvable branches reached receipts and five invalid replies had no effect.
+- The revision still attempted a write on 2/16 held-out ambiguous cases, so a stricter rule was added in the gateway, which accepts only a customer-stated ID or, when no ID was stated, the sole eligible order; the prompt's read-every-order instruction remains. Its cost is measured: 11 previously exact description-only proposals are now refused pending clarification. On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification, when the run produces one, lets staff relay the customer's choice; in a live panel on one simulated customer with scripted consent and approval, both resolvable branches reached receipts and five invalid replies had no effect.
 - A terminal-outcome fix improved development outcomes (54/64 vs 44/64) and failed its pre-registered safety guard (1/12 vs 0/12), so it was reported as a failed confirmation and not promoted.
 - The Luna-tuned contract did not transfer to Claude Haiku 5.5 (1/128): 113 of its runs ended in plain text. Requiring a tool call raised it to 50/128. Its remaining failure modes included asking for information the customer had already given, abstaining instead of declining, citation-recording failures on returns, and input-token and invalid-reply caps.
 
 **Grounding and retrieval**
 - A correct action did not mean the reviewer saw the supporting clause (17/45 and 22/44 above), so grounding is measured separately from action accuracy.
-- Both workbench arms already had the full policy in the prompt; retrieval supplies the quotable evidence. Restoring the old all-terms search within the first candidate changed exact first proposals by −0.04 [−0.19, +0.10] on development, no clear change; the held-out gain measures the combined profile revision.
+- Both workbench arms already had the full policy in the prompt; retrieval supplies the quotable evidence. Within the first candidate, restoring the old prompt changed exact first proposals by −0.69 [−0.81, −0.56] on development, while restoring the old all-terms search changed them by −0.04 [−0.19, +0.10], no clear change; the held-out gain measures the combined profile revision.
 - A required-clause evidence gate was measured offline before deciding whether to deploy it: across 216 development slots (72 distinct cases), it would have diverted 139 of the 188 shown proposals that met their panel's registered exactness grade, leaving 49 of 216 slots with such a proposal. Every diverted proposal had been made without a policy search first. It was not wired into the product. [Evidence check](docs/evaluation.md#required-clause-evidence-check-offline-counterfactual)
 - All-terms lexical search rarely matched conversational queries; BM25 replaced it. On the sealed test, hybrid RRF did not beat dense retrieval.
 - The LLM judge missed its calibration gate (κ 0.398 against 0.60), so judge-based answer metrics stay descriptive; retrieval and citation claims use human relevance labels.

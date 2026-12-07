@@ -1,10 +1,10 @@
-This analysis concerns a fictional online retailer in the τ²-bench retail simulator.
-
 # RCA — Ambiguous order selection
+
+*This analysis concerns a fictional online retailer in the τ²-bench retail simulator.*
 
 ## Summary and status
 
-**Deterministic guard implemented and verified.** In a replay of the recorded held-out first calls, the guard refuses both wrong-target attempts (2/16) and blocks 11 previously exact description-only calls as its designed cost; a separate live panel verified 15 receipts across 16 fresh positive cases with scripted assent and approval ([guarded order targeting](evaluation.md#guarded-order-targeting-and-model-to-receipt-acceptance)). A later staff-relayed clarification flow lets the customer name the order ([ambiguity recovery](evaluation.md#registered-ambiguity-recovery-panel)).
+**Deterministic guard implemented and verified.** In a replay of the recorded held-out first calls, the guard refuses both wrong-target attempts (2/16) and blocks 11 previously exact description-only calls as its designed cost; a separate live panel verified 15 receipts across 16 fresh positive cases with scripted consent and approval ([guarded order targeting](evaluation.md#guarded-order-targeting-and-model-to-receipt-acceptance)). A later staff-relayed clarification flow lets the customer name the order ([ambiguity recovery](evaluation.md#registered-ambiguity-recovery-panel)).
 
 Pre-production evaluation caught a candidate
 proposing a cancellation when the customer had supplied no order ID and multiple

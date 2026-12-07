@@ -4,6 +4,8 @@ For the optional public AWS profile, Terraform commands, public fictional creden
 TLS, reset and rollback procedures, see [deployment](deployment.md), which records the live verification and the
 continuous-deployment drills. This page describes the local stack.
 
+Hosted CI runs the offline suites and the Ubuntu PostgreSQL and Dex job, while the browser and restore drills ran separately on local Compose.
+
 This stack is a fictional, loopback-only showcase. It needs Docker Engine with Compose v2.24+, Linux amd64
 containers, network access **during builds**, and Python 3.12 with the frozen app dependencies for secret generation
 (`cryptography` is already in that lock). PostgreSQL, retail, Dex, worker and one-shots use only an internal Docker
@@ -473,8 +475,8 @@ are separate commands. `down` keeps data; `destroy` verifies container and volum
 owner/run/project labels before removing the exact owned container ID and volume.
 A failed create/start leaves resources for inspection, without automatic removal.
 
-From the repository root, with the reviewed structural ingest manifest and private
-G0.1 materialization assigned to `$ingestManifest` and `$materialization`:
+Run from the repository root. Assign the reviewed structural ingest manifest to `$ingestManifest` and the
+private output of the data materialization step to `$materialization`:
 
 ```powershell
 python -B scripts/devenv.py uv run --offline --frozen python -B scripts/qa_env.py up
@@ -575,7 +577,7 @@ After inspecting the canary panel, tear down the isolated project and remove the
 docker compose -p policyops-canary -f infra/compose/observability.yaml -f infra/compose/observability-canary.yaml down --volumes
 ```
 
-The controlled-clock study and private regrade run offline without PostgreSQL. Record the controlled-clock result before opening the tapes. Set `$recordingRoot` and `$manifests` to the recorded N13 input locations under `POLICYOPS_TEMP_DIR` and keep the regrade output there.
+The controlled-clock study and private regrade run offline without PostgreSQL. Record the controlled-clock result before opening the tapes. Set `$recordingRoot` and `$manifests` to the recorded input locations from the guarded order-targeting panel under `POLICYOPS_TEMP_DIR` and keep the regrade output there.
 
 ```powershell
 python -B scripts/devenv.py uv --project evals run --frozen -- python -B -m policyops_evals.scenarios.n15_monitor |

@@ -232,7 +232,7 @@ The archive obtained from doc2dial.github.io on 2026-11-14 is 6,868,509 bytes, S
 `f0c034c249663d7b3cb08b19cf2cc2c3d101372485be982621d4711931a1ce00`. This identifies archive bytes, not an upstream
 Git commit. The [manifest](../evals/manifests/multidoc2dial-v1/manifest.json) pins each consumed member and records
 source identities, algorithms, tokenizer, rights, domain/act counts and compact audit summaries. It lists sorted
-dialogue IDs for dev, retrieval, answers and full context, retaining their design hashes. The G8 pool is defined
+dialogue IDs for dev, retrieval, answers and full context, retaining their design hashes. The reranker fine-tuning pool is defined
 by rule, counts and hashes, without listing its IDs. No document or dialogue text or per-query qrels are published.
 Source archives, derived text stores, human replies and execution traces remain private.
 
@@ -263,14 +263,14 @@ are stored separately from model inputs. The tokenizer is the existing offline, 
 tiktoken 0.14.0; its complete identity is in the manifest. These counts are not provider request or billing counts.
 
 The official validation split serves as sealed test because the official test file is a dummy. Dialogue ranking
-uses SHA-256 of `g0/v1|20261114|{domain}|{dial_id}`. Dev takes the first 80 train dialogues (500 queries); G8 starts
-with the remaining 3,394 (20,951 queries). Retrieval takes the first 300 validation dialogues (1,940 queries).
+uses SHA-256 of `g0/v1|20261114|{domain}|{dial_id}`. Dev takes the first 80 train dialogues (500 queries).
+The reranker fine-tuning pool starts with the remaining 3,394 (20,951 queries). Retrieval takes the first 300 validation dialogues (1,940 queries).
 Within retrieval, prefix `g0/answers/v1` selects 200 dialogues (1,302 queries); within answers, `g0/full/v1` selects
 six (42 queries). Each ranking breaks ties by domain/ID. The answer set has 1,038 responding turns (the three
 `respond_solution` variants) and 264 clarification turns (`query_condition`). Cohorts and their four design hashes
 reproduce the accepted design without using model outcomes.
 
-Exact UTF-8 query-hash audits compare dev, the G8 pool and **all** validation queries. G8 training excludes 1,713
+Exact UTF-8 query-hash audits compare dev, the reranker fine-tuning pool and **all** validation queries. The training pool excludes 1,713
 query IDs sharing either a rendered retrieval input or last-user-turn input with another partition, leaving
 **19,238 eligible training queries**. This does not change frozen cohort membership. The manifest records the
 exclusion count and sorted query-ID hash, plus cross-partition group counts and hashes (37 retrieval-input
@@ -287,11 +287,11 @@ does not establish exhaustive corpus coverage.
 
 The compact public manifest binds full derivations with SHA-256: the complete passage identity/span/content-hash
 list (canonical JSON sorted by passage ID), all qrels (canonical JSONL sorted by query ID, each with sorted
-passage IDs), sorted query-ID lists for every cohort, and the sorted G8 exclusion list. Canonical JSON uses
+passage IDs), sorted query-ID lists for every cohort, and the sorted fine-tuning exclusion list. Canonical JSON uses
 sorted keys, ASCII escaping and compact separators. JSONL and ID lists include a trailing LF; canonical JSON
 lists do not. Exact private `passages.jsonl`, `queries.jsonl` and `references.jsonl` byte hashes are also pinned.
 The four registerable cohorts (`dev`, `retrieval`, `answers`, `full_context`) publish their sorted `query_ids`
-alongside `query_ids_sha256`; both the dataset verifier and QA contract check their agreement. The G8 pool
+alongside `query_ids_sha256`; both the dataset verifier and QA contract check their agreement. The reranker fine-tuning pool
 remains hash-only. Dialogue IDs are also listed for the four registerable cohorts.
 Downstream consumers read per-query qrels from private `references.jsonl` and verify its manifest-bound hash.
 The committed manifest uses compact JSON with a trailing LF, targets at most 300 KB and must stay below 1 MB.

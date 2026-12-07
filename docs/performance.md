@@ -1,4 +1,4 @@
-# PolicyOps API load and capacity study
+# Performance: cloud load study and filtered HNSW benchmark
 
 <a id="n10-cloud-results"></a>
 
@@ -12,7 +12,7 @@ Each session used one disposable Lightsail `small_3_0` system under test (SUT) i
 
 Session 1 used release `1d70f97`. Both A/B arms used the same image from `ee5895b`. The workstation's five TCP connect measurements (31.7–39.3 ms) were excluded. Session 1 used about 7.7 instance-hours, and session 2 used 5.1, including the aborted sequence and generator replacement. Both sessions were torn down. The total was about 12.8 instance-hours and $0.15 at Lightsail list rates, before any billing credits. [Lightsail pricing](https://aws.amazon.com/lightsail/pricing/)
 
-The retail API and packaged worker used fictional data without provider or model calls. E02 ANN remains **not claimable**.
+The retail API and packaged worker used fictional data without provider or model calls. This cloud study did not measure approximate vector search. The standalone filtered HNSW benchmark below covers it.
 
 ### W1 browse capacity
 
@@ -100,7 +100,7 @@ The bracket depends on a single burstable SUT per session, short trials and synt
 
 ## Filtered HNSW protocol
 
-N16 measures cosine nearest-neighbor recall and client latency on a standalone PostgreSQL table with forced workspace and ready-generation RLS. Live PolicyOps ranks documents by their best eligible chunk. Exact dense search preserves that ranking on the 4,110-passage MultiDoc2Dial corpus without maintaining an approximate index.
+The filtered HNSW benchmark measures cosine nearest-neighbor recall and client latency on a standalone PostgreSQL table with forced workspace and ready-generation RLS. Live PolicyOps ranks documents by their best eligible chunk. Exact dense search preserves that ranking on the 4,110-passage MultiDoc2Dial corpus without maintaining an approximate index.
 
 - **Corpus.** Use the pinned Supabase Simple English Wikipedia OpenAI archive. The fetcher verifies the published SHA-256 and retains the card and original licence privately. Import only source IDs and 1,536-dimensional `text-embedding-ada-002` vectors under the embeddings' MIT grant. The source article text is covered by Wikipedia CC BY-SA and is discarded during parsing. Keep the archive and raw evidence outside the checkout. These document embeddings measure index mechanics and differ from the live `text-embedding-3-small` embeddings. [Dataset card](https://huggingface.co/datasets/Supabase/wikipedia-en-embeddings) · [Pinned archive checksum](https://huggingface.co/datasets/Supabase/wikipedia-en-embeddings/commit/a46c85b41829b8c94ec939e1402c3f45133cd717) · [Original licence](https://huggingface.co/datasets/Supabase/wikipedia-en-embeddings/blob/main/Original_License)
 - **Sampling and visibility.** Reserve 500 queries by seeded source-ID hash, then select 100,000 indexed vectors and optionally extend the same prefix to 200,000. Use the same insertion order and queries in both physical layouts. One layout places all vectors in one ready workspace. The other hash-assigns exactly 10%, 1% and 0.1% to three ready workspaces and places the remainder in a filler workspace. Tenant placement is independent of vector content, which stresses post-filtering. The table owner also queries the shared graph in the filtered layout as an unfiltered control.

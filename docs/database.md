@@ -1,6 +1,9 @@
 # Application database: schema, roles, migrations and restore
 
-This page describes the PostgreSQL schema and roles in `packages/policyops/src/policyops/persistence/`. Everything here is tested against the pinned PostgreSQL 17.11 + pgvector 0.8.7 image (`pytest -m postgres`; Windows Docker Desktop is the only platform where that has actually run so far).
+This page describes the PostgreSQL schema and roles in `packages/policyops/src/policyops/persistence/`.
+The schema and role suites run against the pinned PostgreSQL 17.11 + pgvector 0.8.7 image (`pytest -m postgres`)
+on local Windows Docker Desktop and in the hosted Ubuntu PostgreSQL and Dex job. The Compose crash and restore
+drills have separate local evidence.
 
 The database stores records and enforces relational invariants. The [authentication service](authentication.md) validates identity, sessions and current workspace membership using these records. Business workflow authorization and execution are implemented in the gateway and services;
 see [architecture](architecture.md#approval-continuation-and-outcomes). Row-level security and constraints support those services.

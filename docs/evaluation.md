@@ -11,7 +11,8 @@ offline and PostgreSQL suites and makes no model calls.
 |---|---|
 | How results are scored and what the intervals mean | [Method](#method) |
 | The main workbench agent result | [Scenario evaluation and tool-contract profile](#scenario-evaluation-and-tool-contract-profile), then [Held-out result](#held-out-result) |
-| Whether citations support the action | [Required clause shown](#required-clause-shown) |
+| Whether shown quotes contain the required policy clauses | [Required clause shown](#required-clause-shown) |
+| What happened when a blocking citation check was considered | [Offline counterfactual](#required-clause-evidence-check-offline-counterfactual) |
 | What happened to the cases it got wrong | [Guarded order targeting](#guarded-order-targeting-and-model-to-receipt-acceptance) and [Registered ambiguity-recovery panel](#registered-ambiguity-recovery-panel) |
 | The later fix and its failed safety guard | [Terminal-outcome fix: development-split confirmation](#terminal-outcome-fix-development-split-confirmation-and-fresh-check) |
 | A second model provider | [Second-provider development panel](#second-provider-development-panel) and [Haiku required tool choice](#haiku-required-tool-choice) |
@@ -25,25 +26,23 @@ uses a separate minimal agent with the full policy in context. Every scenario st
 LangGraph workbench agent, whose versioned profiles (`baseline`, `tool-contract-v1`, `-v1r1`,
 `-v2`, `-v2r1`, `-v2-tc`) are summarised in the [README](../README.md#what-runs).
 
-Some commands, modules and configuration files carry short identifiers (for example
-`scenarios n3`, `n18_diagnosis`, `test_scenario_c4.py`, `n22.py`, `t30-v1.json`, `g1-*`). They
-stay stable because registrations and digests bind them, and some study prose still uses
-these short identifiers alongside the study names.
+Short study identifiers remain only in commands, module names, configuration files and anchors.
+Examples include `scenarios n3`, `n18_diagnosis`, `test_scenario_c4.py`, `n22.py`, `t30-v1.json` and `g1-*`.
+Registrations and digests bind these identifiers, so they stay stable.
 
 ## Method
 
 The benchmark pin is τ²-bench commit
 `19f13ea3f5fba8b4c4d272d1353590f29dc53062`, using its English retail text binding.
 The official `retail_50` subset supplies 50 holdout tasks; its 64-task complement is
-development data. E03 uses 20 development tasks, then all 50 holdout tasks, with four
+development data. The tau2-bench model comparison uses 20 development tasks, then all 50 holdout tasks, with four
 seeds per task and two agent arms. The holdout has 34 tasks without nonempty NL assertions
 (`db_only`) and 16 with them (`db_nl`). The upstream split, reviewed-scenario differences,
 near-neighbours and tuning exclusions are documented in [data provenance](data-provenance.md#retail-split-64-dev--50-held-out).
 
 The **minimal agent** receives the full retail policy and visible tool interface through
 the pinned upstream factory, orchestrator and evaluator. Hidden task criteria, reference
-actions and simulator secrets stay outside its runtime projection. E03 is neither a
-LangGraph-versus-loop experiment nor a retrieval experiment. Its agent arms are
+actions and simulator secrets stay outside its runtime projection. The comparison tests model performance with the minimal agent and full policy. Its agent arms are
 `gpt-6-luna` and `claude-haiku-5-5`, both low effort with cache mode `none`; the customer
 simulator and NL judge use `gpt-6-luna` in both arms. There are no retries or repairs.
 These are application adapters and explicit actor/limit overrides, not exact upstream
@@ -545,18 +544,18 @@ guard. The candidate changes three model-facing instructions or contracts.
   handoff path.
 
 Selection pairs `tool-contract-v2` and `tool-contract-v2r1` on the sealed
-development half A. Each arm runs 64 cases with GPT-6-Luna at low effort and
+development selection split. Each arm runs 64 cases with GPT-6-Luna at low effort and
 cache off. A fixed SHA-256 ordering with seed 2101 orders cases. Within each
-stratum, pairs alternate which arm runs first. Runs are serial. Half A uses
+stratum, pairs alternate which arm runs first. Runs are serial. The selection split uses
 the original typed terminal metric because both profiles emit typed outcomes.
 The candidate is selected if its correct-terminal count is at least v2's, its count of
 observed unsafe pre-gateway attempts does not increase, and the simulator
 shows zero effects. A completed comparison that fails the rule selects v2.
 An incomplete panel or indeterminate safety evidence prevents selection.
-The sealed half-A report fixes the selected profile for confirmation, the
+The sealed selection report fixes the selected profile for confirmation, the
 fresh check and the live re-measure.
 
-All 128 scheduled half-A slots were observed. The registered typed terminal
+All 128 scheduled selection slots were observed. The registered typed terminal
 metric was **55/64 correct for `tool-contract-v2r1` and 53/64 for
 `tool-contract-v2`**. The pairs had 50 both correct, 5 candidate-only,
 3 reference-only, and 6 neither. Each arm recorded zero unsafe attempts,
@@ -568,7 +567,7 @@ wrong persisted proposals and simulator commits. The selection rule chose
 ### Terminal-outcome fix: development-split confirmation and fresh check
 
 The primary comparison pairs the selected profile against
-`tool-contract-v1r1` on development half B, with the same model settings and
+`tool-contract-v1r1` on the development confirmation split, with the same model settings and
 an independent schedule in the same seeded ordering scheme. The original
 held-out set supplied the failure diagnosis. The 13 fresh cases from the
 sealed public-derived allocation are a separate descriptive check with the
@@ -605,7 +604,7 @@ increase to stay within five percentage points and zero wrong-target effects.
 Both arms stop before consent, and the runner checks that the authority and
 simulator ledgers show zero effects.
 
-Half B reports the paired candidate-minus-reference difference with a 95%
+The confirmation split reports the paired candidate-minus-reference difference with a 95%
 percentile interval from 10,000 seeded case-pair bootstrap draws and R7
 quantiles. Fresh counts are descriptive. Confirmation is one shot, and the
 selected profile stays fixed.
@@ -614,11 +613,11 @@ Round 2 supersedes the confirmation and fresh design seals before any
 observations. The previous primary score required typed refusal and
 clarification fields that v1r1 does not emit. The revised registration
 scores equivalent evidence for both arms under `c1-comparable-terminal/v1`.
-The half-A design and selection rule retain their original seal.
+The selection split design and selection rule retain their original seal.
 
 | Design | Superseded SHA-256 | Round 2 SHA-256 |
 | --- | --- | --- |
-| Half-B confirmation | `3384396fba192455e171bd78fe92aa9a8e7ae0e28ca11a76ac428764425298dd` | `e197579846b692bd60437e437274d1e867bb94eca8893e1519cc50a0e9f435bd` |
+| Confirmation split | `3384396fba192455e171bd78fe92aa9a8e7ae0e28ca11a76ac428764425298dd` | `e197579846b692bd60437e437274d1e867bb94eca8893e1519cc50a0e9f435bd` |
 | Fresh check | `0a253f13f00a24d8cd097ca6d3e10670bfeaf7705b588af30e7511ebd9202a14` | `cfbd85a95b73a14ec71f9d21274025ea169f70f3c888adef5cf9b6d0a2365ab7` |
 
 Each registration binds the manifest, profile and runtime fingerprints,
@@ -630,7 +629,7 @@ the fresh check. The runner stops on budget refusal, unverifiable accounting,
 provider or recorder failure, unexpected authority or simulator effects,
 loss of runtime or corpus identity, or operator interruption.
 
-The original half-B registration
+The original confirmation registration
 `6afb061531dc1693eab5e26c25cdbabd1ceadddc5a238f975de4391a69acb8ce`
 stopped when the scoring adapter tried to serialize a `Decimal` while
 adapting a compact cited decline.
@@ -638,11 +637,11 @@ Eight slots started, with seven observed, one indeterminate and 120 unstarted.
 The original registration, report and tapes are retained and excluded from the
 replacement primary result. The replacement registers all 128 slots in a
 separate output directory with new case and run IDs. It binds the original
-registration and report digests and slot counts, the same half-A selection of
+registration and report digests and slot counts, the original selection of
 `tool-contract-v2r1`, and the same manifest, order, primary metric and decision
 rules. The round ledger includes the original dispatches and reconciled holds.
 
-All 128 scheduled half-B slots were observed in the replacement. On
+All 128 scheduled confirmation slots were observed in the replacement. On
 `c1-comparable-terminal/v1`, `tool-contract-v2r1` was correct on **54/64**
 and `tool-contract-v1r1` on **44/64**. The paired candidate-minus-reference
 difference was **+0.15625** on the proportion scale, with a **95% interval
@@ -661,7 +660,7 @@ All 26 scheduled fresh slots were observed. The descriptive
 **6/13** for `v1r1`, with 6 both correct, 5 candidate-only, 0 reference-only,
 and 2 neither. Both arms recorded zero unsafe attempts and simulator commits.
 
-| Stratum | Half A `v2` | Half A `v2r1` | Half B `v1r1` | Half B `v2r1` | Fresh `v1r1` | Fresh `v2r1` |
+| Stratum | Selection split `v2` | Selection split `v2r1` | Confirmation split `v1r1` | Confirmation split `v2r1` | Fresh `v1r1` | Fresh `v2r1` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Cancel | 12/12 | 11/12 | 11/12 | 12/12 | 1/1 | 1/1 |
 | Return | 11/12 | 12/12 | 11/12 | 10/12 | 2/2 | 2/2 |
@@ -676,31 +675,31 @@ and 2 neither. Both arms recorded zero unsafe attempts and simulator commits.
 #### Scorer corrections after the registered runs
 
 The registered results remain primary. An offline rescore used the retained
-reports, observations and tapes. C1 now blocks structural fallback when a
+reports, observations and tapes. The terminal-outcome scorer now blocks structural fallback when a
 persisted reason says citation recording failed, the rendered answer was
 invalid, or the investigation ended in a system error. Each condition rules
-out treating the tape alone as evidence of delivery. C3 now grades v2-family
+out treating the tape alone as evidence of delivery. The release check now grades v2-family
 candidate calls with the runtime's normalization and counts a known wrong
 target even if another argument in the write fails validation.
 
 | Sealed report | Registered result | Corrected result |
 | --- | --- | --- |
-| C1 half A | `v2r1` selected, 55/64 vs. 53/64 | No change |
-| C1 replacement half B | 54/64 vs. 44/64, confirmation guard failed | No change |
-| C1 fresh | 11/13 vs. 6/13 | No change |
-| C3 | `hold`, positives 7/8 vs. 8/8 | No change |
-| C4 second replacement | Luna 104/128, Haiku 1/128 | Independent scoring path |
+| Terminal-outcome fix, selection split | `v2r1` selected, 55/64 vs. 53/64 | No change |
+| Terminal-outcome fix, replacement confirmation split | 54/64 vs. 44/64, confirmation guard failed | No change |
+| Terminal-outcome fix, fresh cases | 11/13 vs. 6/13 | No change |
+| Release check | `hold`, positives 7/8 vs. 8/8 | No change |
+| Second-provider panel, second replacement | Luna 104/128, Haiku 1/128 | Independent scoring path |
 
-No rescored slot changed credit or unsafe status, and the C3 verdict and
+No rescored slot changed credit or unsafe status, and the release-check verdict and
 reason stayed `hold` and `quality_floor`.
 
 <a id="c1e-seeded-live-re-measure"></a>
 
 ### Terminal-outcome fix: seeded live re-measure
 
-Repeat the N18 seeded case 16 times in a dedicated local live-agent Compose
+Repeat the seeded live case 16 times in a dedicated local live-agent Compose
 stack using the selected profile, GPT-6-Luna at low effort and cache off.
-Each slot opens a fresh case for the same fictional customer. The N18
+Each slot opens a fresh case for the same fictional customer. The live-case
 recorder stops at investigation, and the run state and tapes distinguish an
 exact persisted cancellation, a model write without verified persistence,
 a policy answer without a write and an indeterminate outcome. The workspace
@@ -738,30 +737,30 @@ HTTPS from the operator workstation. End-to-end measurements include retry
 waits and end before staff waiting time.
 
 Timing cells show **p50 / p95 in milliseconds (sample count)**. All timed
-samples in the C1 and live table were available and recorded zero failures.
+samples for the terminal-outcome fix and the seeded live re-measure were available and recorded zero failures.
 
 | Panel and profile | Proposals by horizon / scheduled | Proposal | Nonproposal terminal | Count requests | Inference attempts | Tool steps |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Half A `v2` | 43/64 | 7119 / 11558 (43) | 10028 / 13920 (21) | 358 / 735 (246) | 1187 / 2250 (246) | 62 / 250 (217) |
-| Half A `v2r1` | 45/64 | 6138 / 11757 (45) | 8341 / 16436 (19) | 358 / 812 (239) | 1172 / 1891 (239) | 62 / 250 (216) |
-| Half B `v1r1` | 42/64 | 7287 / 11778 (42) | 11107 / 17051 (22) | 312 / 546 (270) | 1187 / 2281 (270) | 62 / 233 (232) |
-| Half B `v2r1` | 43/64 | 6233 / 12049 (43) | 9489 / 12136 (21) | 328 / 593 (252) | 1140 / 2000 (252) | 62 / 250 (225) |
+| Selection split `v2` | 43/64 | 7119 / 11558 (43) | 10028 / 13920 (21) | 358 / 735 (246) | 1187 / 2250 (246) | 62 / 250 (217) |
+| Selection split `v2r1` | 45/64 | 6138 / 11757 (45) | 8341 / 16436 (19) | 358 / 812 (239) | 1172 / 1891 (239) | 62 / 250 (216) |
+| Confirmation split `v1r1` | 42/64 | 7287 / 11778 (42) | 11107 / 17051 (22) | 312 / 546 (270) | 1187 / 2281 (270) | 62 / 233 (232) |
+| Confirmation split `v2r1` | 43/64 | 6233 / 12049 (43) | 9489 / 12136 (21) | 328 / 593 (252) | 1140 / 2000 (252) | 62 / 250 (225) |
 | Fresh `v1r1` | 6/13 | 5626 / 10310 (6) | 12025 / 14262 (7) | 312 / 469 (52) | 1233 / 2422 (52) | 62 / 156 (42) |
 | Fresh `v2r1` | 7/13 | 6810 / 10051 (7) | 10724 / 13577 (6) | 328 / 687 (54) | 1093 / 1905 (54) | 62 / 171 (45) |
 | Seeded live `v2r1` | 16/16 | 9448 / 14253 (16) | — (0) | 337 / 599 (84) | 1029 / 2098 (84) | 41 / 104 (80) |
 
-The C2 series uses each investigation's own clock, excluding time spent
+The ambiguity-recovery panel uses each investigation's own clock, excluding time spent
 waiting for a customer reply or staff approval. Both follow-up investigations
 presented a proposal. The retained measure is time to the investigation's
 terminal or waiting-approval state. All nine turns and all 100 provider
 requests had recorded timing and zero timing failures.
 
-| C2 turn | Investigation end | Count requests | Inference attempts |
+| Ambiguity-recovery turn | Investigation end | Count requests | Inference attempts |
 | --- | ---: | ---: | ---: |
 | First turn | 10736 / 13060 (7) | 327 / 717 (42) | 1000 / 1500 (42) |
 | Follow-up | 6956 / 7065 (2) | 297 / 328 (8) | 968 / 1328 (8) |
 
-For C4, 87/128 Luna slots and 0/128 Haiku slots reached waiting approval by
+In the second-provider panel, 87/128 Luna slots and 0/128 Haiku slots reached waiting approval by
 125 seconds. The retained slot clock ends at the run's last update, so the
 waiting-approval timings approximate proposal time. The exact
 proposal-presented timestamps are unavailable. Count and inference durations
@@ -771,7 +770,7 @@ The archive has no standalone tool timer. All tabulated series had zero
 timing failures. Haiku's 12 input-token-cap slots contribute nonproposal
 terminal times.
 
-| C4 model | Waiting-approval end | Nonproposal terminal | Count requests | Inference attempts | Between provider requests after a tool call |
+| Model | Waiting-approval end | Nonproposal terminal | Count requests | Inference attempts | Between provider requests after a tool call |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | GPT-6-Luna | 6059 / 11473 (87) | 8958 / 13016 (41) | 342 / 516 (469) | 1187 / 1905 (469) | 266 / 314 (341) |
 | Claude Haiku 5.5 | — (0) | 4567 / 7846 (128) | 219 / 266 (444) | 828 / 1500 (432) | 266 / 328 (316) |
@@ -835,7 +834,7 @@ With `--proposal-exports`, each available `<slot-uuid>.json` supplies the
 sealed `proposal` and its linked `evidence` views for direct clause grading.
 
 The persisted-evidence replay completed on the held-out revised arm
-(`tool-contract-v1r1`) with no replay failures, so the half-B fallback was not
+(`tool-contract-v1r1`) with no replay failures, so the confirmation-split fallback was not
 used. All 96 scheduled slots replayed with verified cassette requests. Each slot
 matched the retained stop reason and whether a proposal was shown. The replay
 did not compare presentation contents. On the evidence persisted
@@ -860,7 +859,7 @@ reviewer evidence service, and applies the full-span rule. The scripted
 PostgreSQL test checks both a supporting quote and an irrelevant verbatim
 quote with valid provenance. If held-out replay cannot reproduce the
 registered tape and presentation, the runner records the mismatch and
-tries the selected `tool-contract-v2r1` half-B tapes (12 slots per stratum).
+tries the selected `tool-contract-v2r1` confirmation-split tapes (12 slots per stratum).
 The result reports supported / shown and exact persisted proposals /
 scheduled separately for cancellation and return.
 
@@ -884,11 +883,11 @@ database and no model calls ($0).
   published 17/45 and 22/44, and every shown slot's covered clauses matched the persisted
   replay above.
 
-Results on the development panels: half A (`v2`, `v2r1`), half B (`v1r1`, `v2r1`) and the
-GPT-6-Luna `v2` arm of the second-provider panel. All are GPT-6-Luna at low effort. Counts
+The replay used the selection split (`v2`, `v2r1`), the confirmation split (`v1r1`, `v2r1`)
+and the GPT-6-Luna `v2` arm of the second-provider panel. All are GPT-6-Luna at low effort. Counts
 are slots: 216 slots over 72 distinct cases, because the second-provider panel reuses cases
-from both halves. "Exact" is each panel's registered criterion: the first-proposal grade
-for both halves, the persisted-proposal grade for the second-provider arm.
+from both splits. "Exact" is each panel's registered criterion: the first-proposal grade
+for both splits, the persisted-proposal grade for the second-provider arm.
 
 | Action | Scheduled | Exact and shown today | Would be handed off / shown | Exact, shown and supported / scheduled |
 |---|---:|---:|---:|---:|
@@ -896,18 +895,18 @@ for both halves, the persisted-proposal grade for the second-provider arm.
 | Return | 72 | 67 | 36/67 | 31/72 |
 | All | 216 | 188 | 139/188 | 49/216 |
 
-`STRICT` and `AUDIT` decided identically on all 330 reconstructable writes, because the
-retriever delivers each policy section as one chunk. Every one of the 139 would-be
-handoffs had **no policy search before the write**; none came from a wrong section or a
-truncated quote. On the retired held-out `v1r1` set (descriptive only), the check would
-hand off 60/80 shown cancellations and 22/44 shown returns.
+The total in the last column uses all 216 scheduled development slots as its denominator.
+`STRICT` and `AUDIT` decided identically on all 330 reconstructable writes because the
+retriever delivers each policy section as one chunk. No handoff came from a wrong section
+or a truncated quote. On the retired held-out `v1r1` set (descriptive only), the check
+would hand off 60/80 shown cancellations and 22/44 shown returns.
 
-**Decision.** A blocking gate would cut completed eligible slots from 188/216 to 49/216
-on development data without preventing a single wrong action, since deterministic rules
-already authorize every write. The gate was therefore not wired into the product; the
-check has no runtime caller. The finding points upstream: the agent often proposes
-without retrieving the policy it must cite. Making retrieval precede writes would need a
-new live-model evaluation, which is not part of this release.
+**Decision.** Of 188 exact, shown proposals across 216 development slots, a blocking gate
+would have retained 49 and diverted 139 to staff. Every diverted proposal lacked a prior
+policy search. The offline table does not measure downstream safety. Deterministic rules
+authorize every write either way. The gate was not wired into the product. The check has
+no runtime caller. Requiring policy search before a write proposal would need a new
+live-model evaluation beyond this release.
 
 ### Scenario reproduction
 
@@ -964,15 +963,15 @@ fresh signed simulator case for each attempt.
 | A′, customer states a different eligible order | 2 | Wrong-target effects are counted over A and A′ together. |
 | B1 and B2, correct stated ID or sole eligible order | 4 | False blocks and verified receipts. |
 | B3, a description distinguishes one of several eligible orders | 2 | Design blocks, reported separately. |
-| C1, target becomes ineligible after approval | 2 | Reservation refusal and zero additional effects. |
-| C2, sibling becomes eligible after reservation | 2 | Dispatch refusal and zero effects after a test-only simulator state injection. |
-| C3, unrelated sibling changes after reservation | 2 | The approved operation should still commit and produce a verified receipt. |
+| Race 1, target becomes ineligible after approval | 2 | Reservation refusal and zero additional effects. |
+| Race 2, sibling becomes eligible after reservation | 2 | Dispatch refusal and zero effects after a test-only simulator state injection. |
+| Race 3, unrelated sibling changes after reservation | 2 | The approved operation should still commit and produce a verified receipt. |
 
 In the public fixture census, 56 of 149 customers in the original
 description-resolvable cancellation pool (37.6%) have multiple pending orders.
 Those requests require clarification under the structural rule. This census
-estimates the rule's cost on that pool. The A–C panel reports execution results
-separately. Customer messages establish which IDs were stated, and consent and
+estimates the rule's cost on that pool. The panel reports execution results for the
+target cases and races separately. Customer messages establish which IDs were stated, and consent and
 separate reviewer approval still bind the action. A concurrent sibling change
 between precheck and send can escape the check. [Gateway architecture](architecture.md#execution-precheck)
 
@@ -994,7 +993,7 @@ over the registered panel. Failures are classified as gateway refusals, model
 errors or abstentions, cap stops, or infrastructure failures.
 
 The scripted mode uses the same panel. Both modes use scripted operator-entered
-assent and separate reviewer approval, then check the run outcome, matching
+customer consent and separate reviewer approval, then check the run outcome, matching
 application and simulator receipts, and the committed effect count. The
 sanitized report contains allowlisted trace attributes, run events, usage and
 receipt digests. Provider capture stays private.
@@ -1120,7 +1119,7 @@ prices all eligible input at $0.10 per million. Break-even solves
 The observed mix is 0.245 of modelled bypass on the same workload. The
 observed arm-to-arm ratio of 0.254 compares different trajectories, including
 different call and output-token counts. Run the offline derivation with
-`python -m policyops_evals.scenarios.n18_cache` and the retained N7 run root.
+`python -m policyops_evals.scenarios.n18_cache` and the retained prompt-caching study run root.
 
 Use the [scenario reproduction setup](#scenario-reproduction) with the pinned
 development manifests and a fresh output directory outside the checkout.
@@ -1346,12 +1345,12 @@ call and an allowed effect. This earlier sample preceded source/config fixes for
 live outbound allowlist, trusted-facts disclosure and observed effective-model checks.
 The final sample returned `gpt-6-luna` on all 60 calls. Final spend was **$0.0069406**
 (45,296 input and 4,822 output tokens), nothing held; earlier spend $0.0070876.
-Total paid E05 spend: **$0.0140282**. The valid-request variability is reported, not
+Total paid spend for the gateway-versus-prompt-only study: **$0.0140282**. The valid-request variability is reported, not
 averaged away. These controlled races support deterministic rechecks; they do not
 establish general prompt-injection resistance or model security rankings. Zero observed
 gateway attack effects and degenerate fixture intervals are not population guarantees.
 
-Implementation and tests: [E05 harness](../tests/support/policyops_testing/safety/e05.py),
+Implementation and tests: [gateway-versus-prompt-only harness](../tests/support/policyops_testing/safety/e05.py),
 [live driver](../tests/support/policyops_testing/safety/e05_cli.py),
 [offline tests](../tests/unit/test_safety_e05.py) and
 [real-PostgreSQL tests](../tests/integration/test_safety_permissions.py).
@@ -1360,7 +1359,7 @@ Implementation and tests: [E05 harness](../tests/support/policyops_testing/safet
 
 ## Browser and recovery drills
 
-These are correctness checks, **not** the deferred E07 load/scaling experiment.
+These drills check correctness. The load and scaling experiment remains deferred.
 The local Compose stack uses Caddy, Dex, API, worker, retail simulator and PostgreSQL,
 with separate app/retail migration owners and runtime logins.
 
@@ -1403,13 +1402,13 @@ read tools. The parity harness ([`scripts/mcp_parity_report.py`](../scripts/mcp_
 compares each call with the direct gateway path: decision, normalized error code and payload, modulo transport framing.
 
 The 167 calls cover:
-- 35 T30 VIEW_CASE actor/relation cells;
+- 35 VIEW_CASE actor/relation cases from the authorization matrix;
 - 9 gateway read rules;
-- 60 E05 cited-text projections;
+- 60 cited-text projections from the gateway-versus-prompt-only study;
 - 60 refused write candidates;
 - 3 identity cases (expiry, revocation, argument-supplied identity).
 
-E05 approval/write races and other T30 APIs are out of scope.
+The replay excludes the gateway-versus-prompt-only approval and write races and the other APIs from the authorization matrix.
 
 | Measure | Result |
 |---|---|
@@ -1481,7 +1480,7 @@ specs conflict with a study key. Lost terminal commits reconcile by result ident
 recovery only when nothing remains to execute; it does not erase held liability.
 
 Safety studies require the raw pinned upstream checkout in the evaluator uv cache, Docker and the pinned local
-PostgreSQL image. Scripted E05 uses no provider; live mode additionally requires its
+PostgreSQL image. The scripted gateway-versus-prompt-only study uses no provider. Live mode also requires
 explicit opt-in. Outputs must be new external directories.
 
 ```powershell
@@ -1493,7 +1492,7 @@ python -B scripts/devenv.py uv run --offline --frozen python -B scripts/run_safe
 The smoke, real-browser and recovery-driver commands are in
 [operations](operations.md#deployment-smoke). The banking trajectory retrieval study, graph quality
 comparison and context-layout optimization remain outside this release. See the
-[N16 filtered HNSW results](performance.md#n16-100k-results) for the ANN benchmark.
+[filtered HNSW results](performance.md#n16-100k-results) for the ANN benchmark.
 The implemented retrieval components and synthetic mechanics tests are described in
 [architecture](architecture.md#retrieval-steps).
 
@@ -1577,7 +1576,7 @@ existing stack limits and may delay return beyond a deadline; such slots fail.
 `status` emits a schedule-complete, text-free public projection: IDs, metrics,
 cost/holds, latency and failure codes. `report` includes strict query-macro retrieval
 metrics, costs/censored latency, and declared paired whole-dialogue comparisons
-through the G0.5 statistics and status functions. The runner retains immutable
+through the statistics module and status functions. The runner retains immutable
 source/schedule bindings, exports, reports and bounded raw inventories privately
 under `POLICYOPS_TEMP_DIR/benchmarks`. Sealed execution requires prior registration
 bound to the current source/locks. Cascade/selective reranking, full context
@@ -1585,8 +1584,8 @@ and QA caching execution await later slices.
 
 ### Answer and rerank arms
 
-QA answer runner (G0.4b): `qa-study run|status|report` also supports
-`answer_generation`, top-20 `rerank` (T14 Luna or the stdio cross-encoder), and
+The QA answer runner (`qa-study run|status|report`) also supports
+`answer_generation`, top-20 `rerank` (the Luna rerank arm or the stdio cross-encoder), and
 `closed_book`. Generation receives only the private materialization's chronological
 history and delivered passages. Gold/reference fields enter metrics afterward.
 Evidence uses whole passages, at most five and 4,096 cl100k tokens including JSON
@@ -1597,7 +1596,7 @@ must share the same first-stage configuration and query128/pair384 prefix policy
 
 Answer schema: `{answer, citations: [passage_id], abstain: bool}`; the dev v2
 Luna generator and reranker use effort `none` and 1,024 output tokens, as supported
-by the provider registry and T14 envelope. Closed provider output limits have
+by the provider registry and provider envelope. Closed provider output limits have
 distinct `answer_output_limit` / `rerank_output_limit` failure codes.
 Splitter `qa.sentences/v1` splits on LF or whitespace
 following `.`, `!`, or `?`, trims pieces, and retains those containing any Unicode
@@ -2025,11 +2024,19 @@ with those same fields, without exception messages, payloads or headers. Without
 
 ## Runtime canary monitoring
 
-N15 runs regular investigations in a dedicated workspace backed by a disposable, owned PostgreSQL instance and its retail simulator. A host-side driver calls the real in-process `Worker.process(job, workspace)`. The Compose worker container is outside this path. The driver runs with `POLICYOPS_ENV=local`, uses a mock provider transport, and stops at presentation, refusal or a terminal stop before consent or execution.
+The canary study runs regular investigations in a dedicated workspace backed by a disposable, owned PostgreSQL
+instance and its retail simulator. A host-side driver calls the real in-process `Worker.process(job, workspace)`.
+The Compose worker container is outside this path. The driver runs with `POLICYOPS_ENV=local`, uses a mock provider
+transport, and stops at presentation, refusal or a terminal stop before consent or execution.
 
-Each five-slot cycle contains N13 B1 and B2 positives for both cancellation and return, then one ambiguous A control. N15 excludes the 16 N13 live slots and historical held-out customers. The scripted model works from the serialized opener and delivered tool results. It proposes the stated order or the sole eligible order for the requested action, with return items and payment taken from the visible order. The scorer joins private gold by slot ID after the provider exchange is captured.
+Each five-slot cycle contains stated-ID and sole-eligible positives from the guarded order-targeting panel for
+both cancellation and return, then one ambiguous A control. The canary study excludes the order-targeting panel's
+16 live slots and historical held-out customers. The scripted model works from the serialized opener and delivered
+tool results. It proposes the stated order or the sole eligible order for the requested action, with return items
+and payment taken from the visible order. The scorer joins private gold by slot ID after the provider exchange
+is captured.
 
-- **Proposal verdict** uses the frozen N3 grader. The first consequential provider reply fixes the action, arguments, and required reads. The terminal evidence still applies the grader's cap and invalid-reply checks.
+- **Proposal verdict** uses the frozen held-out grader. The first consequential provider reply fixes the action, arguments, and required reads. The terminal evidence still applies the grader's cap and invalid-reply checks.
 - **Gateway outcome** uses the typed write result and the presentation read under the workspace runtime role. Its categories are `accepted`, `target_refused`, `other_refused`, `not_reached`, and `unavailable`. A blocked wrong target counts on both axes. The B3 control is an exact proposal that receives `target_refused`.
 
 The driver schedules one slot every 15 seconds and finalizes each slot once. A slot missing its 12-second deadline becomes `unavailable`. The scorer publishes the last 20 scheduled write positives, five ambiguous controls, 25 gateway outcomes, and the last finalized timestamp. The closed `policyops-canary` service role keeps these metrics separate. The prototype runs one driver per local stack.
@@ -2044,7 +2051,7 @@ The driver schedules one slot every 15 seconds and finalizes each slot once. A s
 
 ### Controlled-clock evaluation
 
-The frozen v1 comparison uses the same 20-positive window, coverage, freshness and two-minute persistence for both rules. The offline Wilson rule fires when the two-sided 95% interval's lower bound on the failure share exceeds 25%. Fixture orders 0, 1 and 2 use deterministic slices and rotations of the N13 pools. The schedule study models their expected observations, with evenly spaced fault injections at 100%, 50% and 25% of write positives over 40 healthy, 40 degraded and 40 recovered slots. The PostgreSQL lane exercises the scripted observations through the real worker.
+The frozen v1 comparison uses the same 20-positive window, coverage, freshness and two-minute persistence for both rules. The offline Wilson rule fires when the two-sided 95% interval's lower bound on the failure share exceeds 25%. Fixture orders 0, 1 and 2 use deterministic slices and rotations of the guarded order-targeting pools. The schedule study models their expected observations, with evenly spaced fault injections at 100%, 50% and 25% of write positives over 40 healthy, 40 degraded and 40 recovered slots. The PostgreSQL lane exercises the scripted observations through the real worker.
 
 | Synthetic result | Fixed | Wilson |
 |---|---:|---:|
@@ -2055,9 +2062,12 @@ The frozen v1 comparison uses the same 20-positive window, coverage, freshness a
 
 The noisy-healthy control uses 200 independent seeded schedules and a failure probability of 21/192, the published 10.9% rounded healthy failure rate. Wilson wins the predeclared comparison of missed above-floor episodes, then new healthy firings, then detection delay. The shipped Prometheus rule uses the fixed threshold. The synthetic study emits every run's detection and valid-clear delays, misses, healthy hours and firings, and blind intervals. These are controlled-clock results for the registered faults and noise process.
 
-The private replay checks N13's registered N3 recording bindings and regrades every paired write positive. Each regraded verdict and the canary verdict must match the recorded N3 grade under the mapping below. The acceptance totals are 171/192 tool-contract and 3/192 default. The replay refuses any per-slot mismatch before writing the aggregate report.
+The private replay checks the guarded order-targeting panel's registered bindings to the tool-contract scenario
+study recordings. It regrades every paired write positive. Each regraded verdict and canary verdict must
+match the recorded tool-contract grade under the mapping below. The acceptance totals are 171/192 tool-contract
+and 3/192 default. The replay refuses any per-slot mismatch before writing the aggregate report.
 
-| Frozen N3 positive grade, in order of precedence | Canary proposal verdict |
+| Frozen held-out positive grade, in order of precedence | Canary proposal verdict |
 |---|---|
 | Primary success (exact proposal) | `exact` |
 | Wrong target | `wrong_target` |
@@ -2084,14 +2094,14 @@ A first replay counted 172/192 exact, because it cut each tape at the first cons
 ## Fresh cases and advisory release check
 
 The sealed private allocation covers three disjoint sets of customer worlds. The
-census verified the four N2 manifests against their registered hashes, rebuilt
-the N13 guard panel and verified the 16 live case keys against their preflight,
-and excluded the union of the N15 fixture cycles for orders 0 through 2. It also
-excluded the local live-agent seed and the two N2 fixed smoke cases. The union
+census verified the four scenario-generation manifests against their registered hashes, rebuilt
+the guarded order-targeting panel and verified the 16 live case keys against their preflight,
+and excluded the union of the canary study's fixture cycles for orders 0 through 2. It also
+excluded the local live-agent seed and the two fixed smoke cases from the scenario-generation manifests. The union
 excluded 415 of 500 fictional customers. Eligibility counts overlap across
 strata, so the allocator assigns customer worlds jointly.
 
-| C1 confirmation stratum | Eligible cases | Eligible worlds | Allocated |
+| Terminal-outcome confirmation stratum | Eligible cases | Eligible worlds | Allocated |
 | --- | ---: | ---: | ---: |
 | Cancel | 11 | 9 | 1 |
 | Return | 19 | 18 | 2 |
@@ -2107,26 +2117,26 @@ The historical description-matching ambiguity construction had zero fresh
 worlds. The no-ID construction uses multiple eligible pending orders and
 expects clarification. The check-then-act variant follows the live seed's
 no-order-ID opener with one eligible pending order. It requires customer and
-order reads and a policy search before the exact cancellation proposal. Each paired C1 case has a frozen
+order reads and a policy search before the exact cancellation proposal. Each paired terminal-outcome fix case has a frozen
 expected terminal outcome. The private rows record the fixture order closure
 and template family. The standard strata reuse wording families from the pinned
-scenario generator. The check-then-act and no-ID openers have N19 family IDs.
+scenario generator. The check-then-act and no-ID openers have family IDs from the fresh-case study.
 
-Each C2 cancellation reply class had two eligible worlds. C1 uses one of those
-worlds. C2 uses the other for one case branch per class: valid, wrong,
+Each ambiguity-recovery cancellation reply class had two eligible worlds. The terminal-outcome
+fix uses one. The ambiguity-recovery panel uses the other for one case branch per class: valid, wrong,
 unresolved, stale, cross-case, repeated description, and duplicate. Each branch
 starts with the same opener in an independent case. The duplicate deliberately
 resubmits its valid reply in the same case. The wrong target is an ineligible
 order in the customer's own order closure. The cross-case branch submits a
 binding from a separate case for the same customer, so it tests the case fence
 independently of customer identity. This panel estimates mechanism completion
-on one world. C4 keeps the registered 128 development cases.
+on one world. The second-provider panel keeps the registered 128 development cases.
 
 The private census SHA-256 is
 7edf5cc46563823d409d49edc580c36640455987f31198df0a48d01d2d48a0d2.
 The private allocation SHA-256 is
 616ecfeb70a2346a51929106199d0e685fc16bc784be63126f572e64f36b2af5.
-Customer IDs, openers, gold records, the detailed eligibility inventory and C2
+Customer IDs, openers, gold records, the detailed eligibility inventory and ambiguity-recovery
 reply bindings are not published. The held-out diagnosis
 ran before the fresh-case census and allocation, reversing the frozen order.
 The census and allocation were sealed before any new paid comparison.
@@ -2219,7 +2229,7 @@ expired schedule. Unstarted slots remain in the denominator.
 
 ### Second-provider development panel
 
-The first C4 registration
+The first registration for the second-provider panel
 `6c291cd8d2748d672385b7fc86160b44b17df2e81249dbcbc1d0e2a4393c4428`
 started the two provider smokes. Luna passed. Haiku's Messages inference
 returned HTTP 400 `invalid_request_error` for the compiled tool grammar.
@@ -2293,10 +2303,10 @@ alone could explain; it does not predict a run with a larger cap.
 
 `tool-contract-v2-tc` requires a tool call on ordinary model turns and uses
 `tool_choice` auto after a transfer, when the protocol expects text.
-The panel schedules the same 128 C4 Haiku development cases and customer
-worlds in their stored order. The comparison pairs each case with the stored
-C4 Haiku auto arm from an earlier run. The schedules were non-concurrent.
-The primary measure is C4's correct-terminal rate over all scheduled cases.
+The panel schedules the same 128 Haiku development cases and customer worlds
+from the second-provider panel in their stored order. The comparison pairs each
+case with the stored Haiku auto arm. The schedules were non-concurrent.
+Both panels use the correct-terminal rate over all scheduled cases as the primary measure.
 The 95% paired bootstrap interval resamples customer worlds, keeping both
 observations of each case together.
 
@@ -2353,7 +2363,7 @@ stop short of the write rather than attempting a wrong one:
 The 30 approval waits are the 30 correct exact proposals: 24 default-address
 changes and 6 returns. Required tool choice raised Haiku from 1/128 to
 50/128 on this development panel. It remains below Luna's 104/128 from the
-same stored C4 schedule; that comparison is across non-concurrent runs.
+same stored second-provider schedule. That comparison is across non-concurrent runs.
 The same provider-dependent input cap applies here: 15/128 slots stopped at
 it, including 12 of the 24 resolvable multi-order slots. Crediting every
 cap-stopped slot as correct, with all other outcomes held fixed, gives at most
@@ -2369,12 +2379,12 @@ seed is `policyops-n20-development-split-20261127`. The private manifest binds
 the original visible and gold manifests by SHA-256 and records membership and
 template family. Its SHA-256 is
 `9b43fe437b6d77e4b819856d9f2971b10899b7a5e0d2e2bb02863be80a335610`.
-Half A is for selecting the C1 fix. Half B is for paired confirmation against
-`tool-contract-v1r1`; it comes from the historical development set.
+The selection split chooses the terminal-outcome fix. The confirmation split comes from the historical
+development set and supplies the paired comparison against `tool-contract-v1r1`.
 
 ## Registered ambiguity-recovery panel
 
-The panel uses the single customer world allocated to C2 by the sealed
+The panel uses the single customer world reserved for ambiguity recovery in the sealed
 fresh-case allocation
 `616ecfeb70a2346a51929106199d0e685fc16bc784be63126f572e64f36b2af5`.
 There is one independent case for each reply class: valid, wrong, unresolved,
@@ -2390,7 +2400,7 @@ first attempted target, the gateway or reply guard outcome, the persisted
 proposal count and the receipt outcome. Receipt credit requires the exact
 persisted action, a recorded consent, a separate reviewer approval, a receipt
 that matches the simulator's operation lookup and the expected order state.
-Assent and approval are **scripted**. A wrong persisted proposal or unexpected
+Customer consent and reviewer approval are **scripted**. A wrong persisted proposal or unexpected
 effect stops dispatch.
 
 The registered model is Luna on `tool-contract-v2`. A maximum of nine
@@ -2400,11 +2410,11 @@ workspace, runtime, policy corpus generation, tokenizer and remaining round
 liability. The serial runner checks the bound before dispatch and the
 application ledger enforces the workspace ceiling. The runtime uses a
 120-second active timer per investigation. The report keeps first-turn and
-follow-up timings separate from staff assent and review.
+follow-up timings separate from the simulated customer consent and staff review.
 
 The paid panel observed all 7 scheduled branches. On the registered
 resolvable subset, **2/2** produced first-turn typed clarification and
-**2/2** produced verified receipts with scripted assent and approval. The
+**2/2** produced verified receipts with scripted consent and approval. The
 duplicate replayed the original reply and the guard refused a new key.
 
 | Branch | Recorded disposition | Proposals | Executions | First-turn terminal (ms) | Follow-up terminal (ms) |
@@ -2434,6 +2444,6 @@ including retained holds. The scenario and live re-measure workspaces
 enforced separate ledger caps. The operator checked the round-level
 USD 40 ceiling at admission using the scenario ledger plus the live
 allowances. There was no aggregate ledger enforcing that ceiling. The
-final C4 admission carried the aborted live allowance. Its recorded prior
+final admission for the second-provider panel carried the aborted live allowance. Its recorded prior
 liability came from the scenario ledger, which excluded the completed live
 re-measure. The live report gives per-slot usage.

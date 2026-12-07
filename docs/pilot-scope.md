@@ -1,6 +1,6 @@
-This proposed pilot is for a fictional online retailer in the τ²-bench retail simulator.
-
 # Supervised retail support pilot
+
+*This proposed pilot is for a fictional online retailer in the τ²-bench retail simulator.*
 
 ## Context
 
@@ -122,14 +122,14 @@ handoff cases so a missed transfer has a visible outcome.
 Start with default-address changes. Add cancellation and then return when each
 workflow meets the agreed criteria in shadow review and passes the dispatch and
 recovery checks. Require simulated consent and separate staff approval for each
-write. Keep the deterministic order-target rule in force: ambiguous requests are refused pending clarification, with no description-based writes, throughout this phase.
+write. Keep the implemented order-target rule in force throughout this phase. It requires a
+customer-stated order ID or the sole eligible order. Ambiguous requests require clarification.
 
 ## Risks and exit decision
 
-- The observed first-match behavior persists in the held-out evidence. The RCA
-  proposes a deterministic order-selection check and review context for other
-  matches. Until there is evidence for those controls, keep the ambiguity
-  boundary explicit in fixture labels and staff review. [Ambiguous order selection RCA](rca-ambiguous-order-selection.md)
+- In replay, the implemented order-target rule refused both recorded held-out wrong-target
+  attempts and eleven previously exact description-only proposals. Showing other matching
+  orders to the reviewer and measuring the reviewer's catch rate remain proposed pilot work. [Ambiguous order selection RCA](rca-ambiguous-order-selection.md)
 - A stop before decision lowers the observed attempt count without showing that
   the model recognized ambiguity. Review cap stops separately from deliberate
   abstentions and keep staff handoff available when the model cannot proceed.

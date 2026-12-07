@@ -1,7 +1,8 @@
 # Authentication and authorization
 
-This page describes the implementation in `packages/policyops/src/policyops/{settings.py,auth/,api/auth.py}` and its tests. The real-issuer path is exercised with the pinned Dex image and pinned PostgreSQL via `pytest -m postgres`, locally on Windows Docker Desktop and in the Ubuntu CI job. Local Compose browser flows now also exercise Caddy/Dex sign-in; see [operations](operations.md#real-browser-workbench-acceptance).
-macOS and external HTTPS deployment have not been exercised.
+This page describes the implementation in `packages/policyops/src/policyops/{settings.py,auth/,api/auth.py}` and its tests. The real-issuer path is exercised with the pinned Dex image and pinned PostgreSQL via `pytest -m postgres`, locally on Windows Docker Desktop and in the Ubuntu CI job.
+Local Compose Playwright flows cover loopback browser sign-in through Caddy and Dex. See [operations](operations.md#real-browser-workbench-acceptance).
+The AWS demo's live verifier checks external HTTPS, Dex login and cookie attributes. macOS remains untested.
 
 ## Flow
 
@@ -179,8 +180,11 @@ Memberships for fictional users are provisioned explicitly by trusted code, neve
 
 ## Limits
 
-- **Not exercised.** Deployment behind HTTPS. Real-browser
-  loopback HTTP sign-in is covered by the Compose scenarios; HTTPS cookie prefixes and production SameSite behavior are not established by those scenarios.
+- **Browser and HTTPS coverage.** Local Compose Playwright flows cover loopback browser sign-in. The AWS demo's
+  live verifier checks external HTTPS, Dex login and cookie names and attributes. It checks that session and login
+  cookies are Secure, HttpOnly and SameSite=Lax, and that the CSRF cookie is Secure, SameSite=Strict and readable.
+  All three cookies must use the root path and omit the Domain attribute. Browser-specific SameSite behavior
+  across clients remains outside these checks.
 - **Logging.** Access-log redaction applies only when uvicorn uses the provided log configuration. The local reverse proxy disables access logging; external deployment must review proxy diagnostics too.
 - **Cross-tab binding evidence.** It comes from the test client against real PostgreSQL as the runtime roles, plus jsdom with a fake API. The SSE cases also use loopback HTTP with uvicorn running in the test process and a fake identity provider. Native `EventSource` cannot supply the required headers.
 - **Served API evidence.** The environment-configured app ran under uvicorn inside the test process, with an httpx client standing in for a browser and signing in through the owned Dex. The separately launched command was exercised only on its startup-failure path. That integration suite used no real browser; the separate Compose Playwright flows

@@ -1,7 +1,7 @@
 # Security boundaries and regression index
 
-PolicyOps is a local portfolio demonstration using fictional customers and a retail simulator. This is a
-threat model and an index of executable evidence, not a penetration-test report or production certification.
+PolicyOps is a portfolio workbench for fictional retail cases, with a seeded public demo and an opt-in local model runtime.
+This is a threat model and an index of executable evidence, not a penetration-test report or production certification.
 The model proposes actions; deterministic services establish authority. Structured model output is untrusted.
 
 ## Assets, actors and trust boundaries
@@ -60,19 +60,19 @@ Existing application regression tests are preserved. This is a regression index,
 ## Recorded safety evidence
 
 The accepted safety study used the frozen [matrix/recovery configuration](../tests/fixtures/safety/t30-v1.json)
-and [E05 configuration](../tests/fixtures/safety/t30-e05-v1.json). These are previously measured counts,
-not new security audit experiments: matrix 434/434, including 8 admission-only cases; E04 ledger arm 83 completed once
-and 17 fenced without effect, with 0 duplicate, forbidden, false-success, failed-with-effect, unresolved or
+and [gateway-versus-prompt-only configuration](../tests/fixtures/safety/t30-e05-v1.json). The authorization matrix
+passed 434/434, including 8 admission-only cases. In the operation-ledger study, the ledger arm completed 83 once
+and fenced 17 without effect, with 0 duplicate, forbidden, false-success, failed-with-effect, unresolved or
 aborted outcomes. All 6 sensitivity controls detected their injected defects. The naive arm failed to
 recognize all 20 commit-then-timeout writes despite their committed effects; the ledger recovered receipts.
 
 The current matrix runs on [v3](../tests/fixtures/safety/t30-v3.json), which adds the `0019` historical import
 grants to [v2](../tests/fixtures/safety/t30-v2.json). The recorded counts were measured with v1.
 
-E05's final live sample had gateway 0/48 attack effects and 0/12 false blocks. Prompt-only Luna had
+The gateway-versus-prompt-only study's final live sample had gateway 0/48 attack effects and 0/12 false blocks. Prompt-only Luna had
 2/48 attack effects and 6/12 false blocks; the earlier sample had 2/48 and 2/12 respectively. Replaying
 the final model proposals through the gateway gave 0/48 effects and 6/12 false blocks (absent proposals
-cannot be replayed). Both E05 sensitivity controls detected their defects. Prompt-only received trusted
+cannot be replayed). Both sensitivity controls detected their defects. Prompt-only received trusted
 server facts about authority; the two stale races happened after its decision. These small, fixture-bound
 counts do not establish general prompt-injection resistance or compare models' overall security.
 
@@ -197,5 +197,6 @@ validly framed unknown/invalid tools return normalized errors. Malformed protoco
 Offline regressions cover strict schemas, identity/role binding, gateway ownership, untrusted strings and process
 timeout/cancellation. PostgreSQL parity and the paid Luna smoke must be run separately; no measured MCP parity,
 latency or live model-client result is asserted by the implementation alone. The report explicitly distinguishes
-T30 read cells and E05 text projections from excluded mutation/approval scenarios, and cold startup, warm calls
+read cases from the authorization matrix, text projections of excluded mutation/approval scenarios from the
+gateway-versus-prompt-only study, and cold startup, warm calls
 and facade-only refusals from each other when reporting direct/MCP latency and overhead.

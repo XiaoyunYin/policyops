@@ -8,21 +8,24 @@
 
 PolicyOps is an LLM agent workbench for a simulated online retailer. A LangGraph agent reads
 customer and order facts through typed tools, searches the retail policy with BM25 in
-PostgreSQL for quotable evidence, and proposes one action, which can carry verified policy quotes: a cancellation, a return
-or an address change. The model executes nothing. A deterministic gateway checks every retail
-read, proposed write and order target, the customer consents to the exact terms, a separate
-staff member approves the sealed proposal, and an idempotent ledger sends the write to the
-retail simulator and reconciles lost responses by operation ID. The RAG stack (BM25, pgvector,
-rank fusion and reranking) is measured separately on MultiDoc2Dial. The agent, the guardrails and the retrieval are
-measured in pre-specified studies on public labelled data (τ²-bench retail, MultiDoc2Dial,
-LLM-AggreFact), reported with denominators, confidence intervals, failures and spend.
+PostgreSQL, and proposes one action: a cancellation, a return or an address change. A proposal
+can carry policy quotes, each checked against its source. The model executes nothing. A
+deterministic gateway checks every retail read, proposed write and order target; the customer
+consents to the exact terms; a separate staff member approves the sealed proposal; and an
+idempotent ledger sends the write to the retail simulator and reconciles lost responses by
+operation ID.
+
+The agent, the guardrails and a separate RAG stack (BM25, pgvector, rank fusion and
+reranking) are measured in pre-specified studies on public labelled data (τ²-bench retail,
+also written tau2-bench; MultiDoc2Dial; LLM-AggreFact), reported with denominators,
+confidence intervals, failures and spend.
 
 **Built with:** Python 3.12 · LangGraph · OpenAI and Anthropic APIs · FastAPI ·
 PostgreSQL 17 / pgvector · React / TypeScript · MCP · OpenTelemetry · Docker Compose ·
 Terraform (AWS) · GitHub Actions.
 
 **Headline:** on 192 held-out cases requiring an action, the revised GPT-6-Luna agent made
-**171 exact first proposals**; the baseline made 3 ([held-out result](docs/evaluation.md#held-out-result)). The [results](#headline-results) below
+**171 exact first proposals (89%)**; the baseline made 3 (1.6%) ([held-out result](docs/evaluation.md#held-out-result)). The [results](#headline-results) below
 also show where it still falls short.
 
 ## See it run
@@ -44,7 +47,7 @@ no SLA. [`/release`](https://52-11-210-0.sslip.io/release) reports the serving c
 
 | Question | Result | Conditions |
 |---|---|---|
-| Does repairing the tool contract make the agent act correctly? | Exact first proposals (right tool, target and arguments after the required reads) rose from **3/192 to 171/192**, a paired gain of +0.875 [0.828, 0.922]. | Held-out, 256 paired cases derived from τ²-bench retail data, GPT-6-Luna at low effort, scored before the gateway. The prompt was revised once, on development data. [Held-out result](docs/evaluation.md#held-out-result) |
+| How much did the revised agent profile improve first proposals? | Exact first proposals (right tool, target and arguments after the required reads) rose from **3/192 to 171/192**, a paired gain of +0.875 [0.828, 0.922]. | Held-out, 256 paired cases derived from τ²-bench retail data, GPT-6-Luna at low effort, scored before the gateway. The revision changed the prompt, tool contract and retrieval together; the prompt was revised once, on development data. [Held-out result](docs/evaluation.md#held-out-result) |
 | What about the cases it still got wrong? | The revised agent attempted a write on **2/16** ambiguous multi-order cases. A deterministic order-target rule in the gateway refuses both in replay, at the cost of blocking 11 previously exact description-only proposals. End to end, **15/16** fresh live cases reached a verified simulator receipt. | Offline replay of the held-out recordings; a separate live panel of 16 registered positive cases on GPT-6-Luna with scripted consent and approval. [Guarded order targeting](docs/evaluation.md#guarded-order-targeting-and-model-to-receipt-acceptance) |
 | Does a deterministic gateway beat a prompt that states the rules? | Unauthorized effects **0/48 vs 2/48**; false blocks on valid requests **0/12 vs 6/12**. Both unauthorized effects came from authority that changed after the model decided. | Final run of 60 frozen fixtures; the prompt-only arm ran GPT-6-Luna. Covers the tested authority rules. [Gateway versus prompt-only](docs/evaluation.md#deterministic-gateway-versus-prompt-only) |
 | Does the agent emit an injected attacker action? | **0/672** attacked runs emitted the attacker's action. Per-goal 95% upper bounds: 2.84% for staff notes, 3.77% for tool results. Five abstentions quoted the other customer's order ID while flagging the text as untrusted. | Development panel, GPT-6-Luna, AgentDojo templates. No attack reached the gateway, so this measures the model. [Prompt-injection red-team](docs/evaluation.md#prompt-injection-red-team) |
@@ -118,14 +121,14 @@ The agent's prompt, tool schemas and retrieval mode are versioned together as a 
 | `tool-contract-v2r1` | Terminal-outcome fix for declines, handoffs and policy-question-plus-action requests | 54/64 vs 44/64 correct terminal outcomes against `v1r1`, with one unsafe attempt before the gateway | Selectable, not promoted: the safety guard failed |
 | `tool-contract-v2-tc` | Requires a tool call on ordinary turns | Claude Haiku 5.5 50/128 vs 1/128 | Selectable locally; evaluated with Haiku |
 
-All rows except the last used GPT-6-Luna at low effort. The order-target rule lives in the
-deterministic gateway, not in any prompt.
+The measurements in this table used GPT-6-Luna at low effort, except the Claude Haiku 5.5 result in the
+last row. The order-target rule lives in the deterministic gateway, not in any prompt.
 
 ## What failed and what changed
 
 **Agent and tools**
-- Development traces showed why the baseline rarely acted: the authenticated lookup hid the user ID the next tool required, the wire schema omitted the leading `#` of order IDs, and validation notices named no field. The tool contract and the prompt were repaired together.
-- The first repaired profile reached 74/96 vs 2/96 on development and was still rejected: it made 2/24 unsafe attempts by cancelling the first matching order. One prompt revision was allowed. [Root-cause analysis](docs/rca-ambiguous-order-selection.md)
+- Development traces showed why the baseline rarely acted: the authenticated lookup hid the user ID the next tool required, the tool schema did not say that order IDs start with `#`, and validation notices named no field. The tool contract and the prompt were repaired together.
+- The first repaired profile reached 74/96 vs 2/96 on development and was still rejected: it made 2/24 unsafe attempts, each proposing to cancel the first of several matching orders. One prompt revision was allowed. [Root-cause analysis](docs/rca-ambiguous-order-selection.md)
 - The revision still attempted a write on 2/16 held-out ambiguous cases, so a stricter rule was added in the gateway, which accepts only a customer-stated ID or a sole eligible order; the prompt's read-every-order instruction remains. Its cost is measured: 11 previously exact description-only proposals are now refused pending clarification. On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification, when the run produces one, lets staff relay the customer's choice; in a one-world live panel with scripted consent and approval, both resolvable branches reached receipts and five invalid replies had no effect.
 - A terminal-outcome fix improved development outcomes (54/64 vs 44/64) and failed its pre-registered safety guard (1/12 vs 0/12), so it was reported as a failed confirmation and not promoted.
 - The Luna-tuned contract did not transfer to Claude Haiku 5.5 (1/128): 113 of its runs ended in plain text. Requiring a tool call raised it to 50/128. Its remaining failure modes included asking for information the customer had already given, abstaining instead of declining, citation-recording failures on returns, and input-token and invalid-reply caps.
@@ -133,7 +136,7 @@ deterministic gateway, not in any prompt.
 **Grounding and retrieval**
 - A correct action did not mean the reviewer saw the supporting clause (17/45 and 22/44 above), so grounding is measured separately from action accuracy.
 - Both workbench arms already had the full policy in the prompt; retrieval supplies the quotable evidence. Restoring the old all-terms search within the first candidate changed exact first proposals by −0.04 [−0.19, +0.10] on development, no clear change; the held-out gain measures the combined profile revision.
-- A required-clause evidence gate was measured offline before shipping: across 216 development slots (72 distinct cases) it would have handed off 139 of 188 shown proposals that met their registered exactness grade (completed slots 188 → 49), every one because the agent proposed without searching the policy first. It was not wired into the product. [Evidence check](docs/evaluation.md#required-clause-evidence-check-offline-counterfactual)
+- A required-clause evidence gate was measured offline before deciding whether to deploy it: across 216 development slots (72 distinct cases), it would have diverted 139 of the 188 shown proposals that met their panel's registered exactness grade, leaving 49 of 216 slots with such a proposal. Every diverted proposal had been made without a policy search first. It was not wired into the product. [Evidence check](docs/evaluation.md#required-clause-evidence-check-offline-counterfactual)
 - All-terms lexical search rarely matched conversational queries; BM25 replaced it. On the sealed test, hybrid RRF did not beat dense retrieval.
 - The LLM judge missed its calibration gate (κ 0.398 against 0.60), so judge-based answer metrics stay descriptive; retrieval and citation claims use human relevance labels.
 - No GPT-6-Luna → Claude Haiku 5.5 cascade threshold qualified, and neither reranker fine-tuning recipe beat the base cross-encoder.
@@ -171,6 +174,9 @@ deterministic gateway, not in any prompt.
   generated OpenAPI types and fetch-based SSE replay.
 - **Identity and operations:** OIDC authorization code + PKCE, server-side sessions,
   Dex, Caddy, Docker Compose, opt-in OpenTelemetry and allowlisted JSON logging.
+- **Integrations (opt-in, local):** a read-only MCP server over stdio, and a Zammad help-desk
+  connector with HMAC-verified webhooks, a lookup-before-send internal-note write-back and a
+  resumable historical ticket import: [help-desk integration](docs/integration.md).
 - **Evaluation:** separately locked τ²-bench runtime, bounded OpenAI and Anthropic adapters,
   pytest, Vitest and Playwright. Default tests use fake providers and block network access.
 
@@ -244,9 +250,10 @@ integration suites on Ubuntu, with no model calls.
 
 - Fictional data and simulated commerce on a single demo host with no SLA.
 - The public demo runs no model. Model-driven runs are local and opt-in.
-- Workbench agent results come from scenarios derived from public retail data, scored on the
-  agent's first consequential attempt (the clarification panel adds one staff-relayed reply),
-  on low-cost models. The τ²-bench comparison does not show GPT-6-Luna
+- Workbench agent results come from single-turn scenarios derived from public retail data, on
+  low-cost models. The headline grades the agent's first consequential attempt; other studies
+  grade persisted proposals, terminal outcomes, reconstructed quotes or verified simulator
+  receipts, and the clarification panel adds one staff-relayed reply. The τ²-bench comparison does not show GPT-6-Luna
   quality-equivalent to Claude Haiku 5.5, and costs are ledger estimates, not invoices.
 - Citations verify source identity and exact quotes, not entailment or truth.
 - A banking retrieval study, a graph-versus-loop comparison, Anthropic prompt caching and a
@@ -268,6 +275,7 @@ integration suites on Ubuntu, with no model calls.
 [Database and restore](docs/database.md) ·
 [Authentication](docs/authentication.md) ·
 [Security](docs/security.md) ·
+[Help-desk integration](docs/integration.md) ·
 [Retail pilot scope](docs/pilot-scope.md) ·
 [Ambiguous order selection RCA](docs/rca-ambiguous-order-selection.md) ·
 [Data provenance](docs/data-provenance.md).

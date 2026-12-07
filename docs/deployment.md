@@ -164,8 +164,8 @@ the corrected idle stack fits the baseline.
 ### Public Compose profile
 
 `infra/compose/public.yaml` layers on the root Compose file to keep local behavior and
-image definitions authoritative. The host pins Compose **5.3.1**, matching T38's verified
-version; `!override` of ports and tmpfs requires at least 2.24.4. Only Caddy publishes
+image definitions authoritative. The host pins Compose **5.3.1**, matching the version verified in the first
+deployment; `!override` of ports and tmpfs requires at least 2.24.4. Only Caddy publishes
 IPv4 80/443. It stays UID 10001 with capabilities dropped;
 a namespaced unprivileged-port sysctl allows low ports. API shares that namespace and
 resolves the public issuer hostname to loopback, with normal SNI/CA/name verification.
@@ -259,7 +259,7 @@ without the explicit path even outside deployment. Deployment additionally requi
 password. Ambient TLS variables are refused by API and helpers; the
 [database configuration policy](database.md#transport-and-explicit-trust) lists them.
 
-Runtime memory limits are **estimates**, not measured T38 baselines: Caddy 160 MiB, API
+Runtime memory limits are **estimates**, not measurements from the first deployment: Caddy 160 MiB, API
 320 MiB, worker 320 MiB, retail 256 MiB, PostgreSQL 384 MiB, Dex 128 MiB (1,568 MiB total).
 This leaves about 480 MiB for the OS/Docker; serialized one-shots are 256 MiB each and
 overlap some services during startup. A 2 GiB swap file supports build/startup pressure;

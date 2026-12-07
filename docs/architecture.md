@@ -5,10 +5,10 @@ PolicyOps separates what a model may suggest from what the system will do.
 **The path of one request**
 
 1. A staff member opens a case and starts an investigation; a leased PostgreSQL job runs it. [Runs, leased jobs and event streaming](#runs-leased-jobs-and-event-streaming)
-2. The LangGraph investigation calls a model through a bounded provider adapter, under a usage budget. [Investigation graph and checkpoints](#investigation-graph-and-checkpoints) · [Model configuration and usage budgets](#model-configuration-and-usage-budgets)
+2. With the opt-in local live-agent profile, the LangGraph investigation calls a model through a bounded provider adapter under a usage budget. [Investigation graph and checkpoints](#investigation-graph-and-checkpoints) · [Model configuration and usage budgets](#model-configuration-and-usage-budgets)
 3. The graph validates every model tool call; retail reads and proposed writes pass through the deterministic gateway, which checks arguments, scope, the order target and policy rules. Policy search is routed to retrieval. [Policy and tool gateway](#policy-and-tool-gateway)
-4. Policy search returns evidence, and quotes are verified against stored evidence. [Reranking and citation grounding](#reranking-and-citation-grounding)
-5. A write becomes a sealed proposal; the customer consents to its exact terms and a separate reviewer approves it. [Proposal review](#proposal-review)
+4. When the agent searches policy, the retriever returns evidence the agent can quote. The system verifies quotes against stored evidence. [Reranking and citation grounding](#reranking-and-citation-grounding)
+5. A write becomes a sealed proposal, which may carry no policy quote. The customer consents to its exact terms and a separate reviewer approves it. [Proposal review](#proposal-review)
 6. Execution rechecks authority, sends the write under a stable operation ID and reconciles an unknown outcome by lookup. [Approved execution and reconciliation](#approved-execution-and-reconciliation)
 7. The gateway refuses an ambiguous order write. On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification, when the run produces one, lets staff relay the customer's choice to a follow-up investigation. [Order clarification and follow-up](#order-clarification-and-follow-up)
 
@@ -952,7 +952,7 @@ The descriptive dev config `g1-dev-retrieval-v3.json` retains v1/v2 as historica
 - The tests use synthetic fixture corpora, synthetic vectors, synthetic credentials and a scripted provider transport. A passing semantic fixture shows mechanics, not retrieval quality. Real-corpus retrieval results on MultiDoc2Dial are reported separately in [evaluation.md](evaluation.md#sealed-rag-retrieval).
 - The local retrieval budget counts cl100k tokens of the formatted evidence string. It is not a provider token count and not the size of any serialized model prompt; provider request tokens and live limits are measured separately with the providers' counting (see the token notes in the data provenance page).
 - SQL transactions (intent, snapshot, size measurement, trace insert) are not interrupted by deadlines and runtime transactions set finite statement, lock and idle-in-transaction timeouts; provider awaits (the embedding request and, when enabled, the rerank request) can be cancelled, while synchronous SQL remains non-interruptible. No hard wall-clock bound is claimed.
-- Intent rows are permanent per run and step. Live dense search is exact and linear in generation size. The [N16 results](performance.md#n16-100k-results) cover HNSW on a disposable table. The 4,110-passage MultiDoc2Dial corpus uses exact search. Reranking is optional and off by default. Entailment validation is outside the retrieval step.
+- Intent rows are permanent per run and step. Live dense search is exact and linear in generation size. The [filtered HNSW results](performance.md#n16-100k-results) cover HNSW on a disposable table. The 4,110-passage MultiDoc2Dial corpus uses exact search. Reranking is optional and off by default. Entailment validation is outside the retrieval step.
 
 ## Reranking and citation grounding
 
@@ -1019,7 +1019,7 @@ Task-macro coverage averages trials within a task and then tasks; document-macro
 
 The minimal agent (`policyops.orchestration.minimal` and `ports`, and the conversation
 contracts) owns a bounded half-duplex loop. It is used by the benchmark harness and remains
-distinct from the checkpointed workbench graph. [E03](evaluation.md#e03-model-comparison)
+distinct from the checkpointed workbench graph. [The tau2-bench model comparison](evaluation.md#e03-model-comparison)
 reports its live retail results. Synthetic and local PostgreSQL tests separately cover
 multi-turn history, cancellation with held billing, unknown tool outcomes, shared budget
 admission and rejection of late replies.
@@ -1040,8 +1040,8 @@ An invalid reply (several calls, no action, an unknown tool, invalid arguments, 
 **Limits and an ordinary choice.** Defaults are 16 model calls per conversation, 8 tool steps per turn, 2 consecutive invalid replies, 128 transcript entries and 48,000 content bytes, 1,024 output tokens, and no knowledge steps unless the knowledge tool is on; these bound the loop and are not token proofs, since provider count admission decides. The agent does not bind itself to one event loop: it owns no loop-bound resource, a turn that starts while another runs (on any loop or thread) is refused, and ordinary sequential turns from different loops are accepted. That does not mean injected ports are portable across loops; each port keeps its own resource requirements.
 
 **Limits.**
-- Scripted component tests establish mechanics; the separate E03 studies provide live retail outcomes
-  under their specified limits. They do not establish workbench graph quality.
+- Scripted component tests establish mechanics. The tau2-bench model comparison reports live retail outcomes
+  within its study limits. Those results do not establish workbench graph quality.
 - Nothing is authorized or executed by this component, and no real write is claimed.
 - A port or synchronous wait that ignores cancellation is not interrupted; late replies are rejected only after they return. Turns are serialized at entry only, with no port-level thread-safety guarantee, and prompt quality is evaluated only within the separately specified benchmark studies.
 - There is no command-line tool for it. The graph, checkpoints, HTTP, worker and UI are implemented separately. The banking
@@ -1296,7 +1296,7 @@ PostgreSQL as the runtime and discovery roles.
   one coherent retail database and ledger lifetime with no independent ledger deletion and no retail reset while
   operations are unresolved: such a reset is not detected (local Compose). `LedgerHistory` is complete only for a simulator
   case written exclusively through this ledger. The review continuation composes the persisted scope resolver and retail client.
-- **E04 development harness.** `tests/support/policyops_testing/execution_faults.py` (seeded fault plan, crash hooks,
+- **Operation-ledger development harness.** `tests/support/policyops_testing/execution_faults.py` (seeded fault plan, crash hooks,
   raw trial records, derived summary) drives the real dispatcher in a small seeded test; the completed comparative study is described in [evaluation](evaluation.md#e04-operation-ledger-versus-naive-retry).
 
 ## Investigation graph and checkpoints
@@ -1520,7 +1520,7 @@ staff identity; this schema has no separate user-disable flag. No identity comes
 
 Retail reads go through `Gateway.step` and `PgSessionStore`, preserving lookup-before-read and single-customer
 authorization. Lookup may record its existing durable customer authentication; no business mutation, proposal,
-consent or approval endpoint is exposed. Policy search uses the existing T13 read-only retrieval snapshot, lexical
+consent or approval endpoint is exposed. Policy search uses the existing read-only retrieval snapshot, lexical
 fusion and bounded token delivery through `gateway.policy_search`; it makes no embedding/model calls and writes
 no retrieval intents, traces or jobs. Citations contain immutable document-version/chunk IDs, source URI, exact
 character span, text and digest. Citation provenance does not establish semantic support or current policy truth.
@@ -1543,14 +1543,13 @@ PostgreSQL's statement/lock/idle limits remain in force.
 Read work already received by the remote retail service can finish after local cancellation; no mutation is sent.
 
 The PostgreSQL tests in `tests/integration/test_mcp_parity.py` and `scripts/mcp_parity_report.py` replay applicable
-T30 read cells and E05 text through a real SDK `ClientSession` over stdio. Reports compare decisions, error codes
-and complete typed payloads and include per-call direct/MCP timings and paired overhead p50/p95/max. The report
+read cases from the authorization matrix and text from the gateway-versus-prompt-only study through a real SDK
+`ClientSession` over stdio. Reports compare decisions, error codes and complete typed payloads and include per-call direct/MCP timings and paired overhead p50/p95/max. The report
 separates cold calls (including worker spawn/resource setup), warm calls, and facade-only refusals, using request-local
 MCP metadata; each group includes counts, failures, direct/MCP times and paired overhead. Both paths reuse clients.
 `--worker-mode warm|cold` selects the comparison (default warm); the mixed overall overhead is not the warm protocol
-cost. All original
-E05 candidate actions are writes: they are refused here; their exact customer/tool text is separately replayed as
-cited policy data. This is a read projection, not another execution of E05's approval/write races. Reports expose
+cost. The study's original candidate actions are all writes. The read-only interface refuses them. The harness
+replays their exact customer/tool text as cited policy data. The approval and write races are outside this replay. Reports expose
 that scope and enforce the expected case IDs. Synchronous synthetic corpus publication finishes before the replay
 event loop starts. Latency excludes the session handshake; cold and warm groups remain fixture-dependent samples.
 `scripts/mcp_luna_smoke.py` provides two scripted demo read tasks using the existing OpenAI adapter and persistent

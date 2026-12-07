@@ -3,7 +3,12 @@
 The opt-in Compose overlay connects a disposable Zammad instance to the fictional retail demo. PolicyOps imports
 customer articles into a workspace case and posts a fixed internal note after the retail simulator commits an
 approved action. The browser shows imported messages as **Help desk ticket**. Operators inspect delivery status
-through the database and worker logs. This connector is disabled in the deployment profile.
+through the database and worker logs. This connector is disabled on the public demo.
+
+One disposable local Zammad instance (image `ghcr.io/zammad/zammad:7.2.3-0019`) supplied the compatibility evidence.
+The first smoke test exposed webhook and trigger mismatches. A rerun verified the repaired `wire` command and
+signed intake. The allowed group's delivery was applied and the disallowed group's delivery was rejected.
+Fixture tests cover the historical CSV import.
 
 ## Field mapping
 
@@ -125,7 +130,7 @@ Both callers project under the same ticket lock, including first creation. The w
 The import ledger records `skipped_stale` for a lower mark and `duplicate` for an equal mark with the same projected
 fields and customer messages. An import with divergent projected content at an equal mark is quarantined as
 `snapshot_conflict`. A higher import mark that drops or changes a projected message is quarantined as
-`incompatible_history`. The webhook inbox retains its N11 states and lease semantics. The audit and typed
+`incompatible_history`. The webhook inbox keeps its existing processing states and lease behavior. The audit and typed
 quarantines for historical rows live in the import run and ledger.
 
 Compatible import and webhook snapshots converge on the greatest delivered watermark when the snapshots are
@@ -166,7 +171,7 @@ python -B scripts/devenv.py uv run --frozen pytest -m postgres tests/integration
 The PostgreSQL test uses the real runtime roles and simulator with `httpx.MockTransport` for Zammad. The
 proposal is scripted. No model is called. The fake ticket and article fields and the rendered webhook body
 follow sanitized captures from one disposable local Zammad instance on 2026-11-25
-(`zammad-docker-compose` `v17.5.10`, image `ghcr.io/zammad/zammad:7.2.3-0019`). Fixture values are fictional.
+(`zammad-docker-compose` `v17.5.10`, with the image listed above). Fixture values are fictional.
 The REST timestamps include milliseconds. The rendered webhook carries an integer `ticket_id` and a UTC
 `updated_at` with whole seconds.
 [Tickets API](https://docs.zammad.org/en/latest/api/ticket/index.html) · [Articles API](https://docs.zammad.org/en/latest/api/ticket/articles.html) · [Webhook payload](https://admin-docs.zammad.org/en/latest/manage/webhook/payload.html)

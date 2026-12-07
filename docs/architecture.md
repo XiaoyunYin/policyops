@@ -452,7 +452,7 @@ Dated compatibility smokes below are separate from [model-quality studies](evalu
   - `BudgetSettings` reads optional `POLICYOPS_BUDGET_*` overrides from the environment only. A variable that is
     present must be valid (an empty value is refused, never treated as the default), and every value is checked
     against the registry and the caps.
-- **Reservations (decision D4).** An attempt reserves its actor's worst case before it is sent: the highest tier its
+- **Reservations.** An attempt reserves its actor's worst case before it is sent: the highest tier its
   admitted maximum prompt can reach, every prompt token written cold at the configured cache lifetime, plus the
   maximum output. The default chat reservation is $0.002624, the embedding one $0.00016384. Settlement prices the
   actual usage at the attempt's own price revision. One revision names one price table; installing a second,

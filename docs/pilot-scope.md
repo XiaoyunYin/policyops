@@ -27,7 +27,8 @@ the team can reconcile against simulator state.
 - Cancellation, return, and default-address changes on fictional retail fixtures,
   plus handoff to a staffed queue when policy requires it.
 - Ambiguous multi-order requests are refused by the deterministic order-target
-  rule, which accepts only a customer-stated order ID or a sole eligible order.
+  rule, which accepts only a customer-stated order ID or, when no ID was stated, the
+  sole eligible order.
   On the typed-outcome profiles (`tool-contract-v2` and later), a typed clarification,
   when the run produces one, lets staff relay the customer's choice; a follow-up
   investigation may then propose a write that still needs fresh consent and approval.
@@ -123,7 +124,7 @@ Start with default-address changes. Add cancellation and then return when each
 workflow meets the agreed criteria in shadow review and passes the dispatch and
 recovery checks. Require simulated consent and separate staff approval for each
 write. Keep the implemented order-target rule in force throughout this phase. It requires a
-customer-stated order ID or the sole eligible order. Ambiguous requests require clarification.
+customer-stated order ID or, when no ID was stated, the sole eligible order. Ambiguous requests require clarification.
 
 ## Risks and exit decision
 

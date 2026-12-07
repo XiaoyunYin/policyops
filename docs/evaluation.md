@@ -26,9 +26,8 @@ uses a separate minimal agent with the full policy in context. Every scenario st
 LangGraph workbench agent, whose versioned profiles (`baseline`, `tool-contract-v1`, `-v1r1`,
 `-v2`, `-v2r1`, `-v2-tc`) are summarised in the [README](../README.md#what-runs).
 
-Short study identifiers remain only in commands, module names, configuration files and anchors.
-Examples include `scenarios n3`, `n18_diagnosis`, `test_scenario_c4.py`, `n22.py`, `t30-v1.json` and `g1-*`.
-Registrations and digests bind these identifiers, so they stay stable.
+Short study identifiers appear only in commands, module names, configuration files and anchors,
+where registrations and digests bind them.
 
 ## Method
 
@@ -824,7 +823,7 @@ reconstructs those views and measures reviewer-visible support. The tape column 
 1,000 code points of each delivered chunk, the runtime's candidate quote span.
 Responses tapes omit retrieval recording status and proposal links.
 
-Run the offline CLI with the retained R1 directory and pinned fixture.
+Run the offline CLI against the retained held-out run directory and the pinned fixture.
 
 ```powershell
 python -m policyops_evals.scenarios.n18_diagnosis $heldOut --manifests $manifests --fixture-root $fixtureRoot --output $privateReport
@@ -1359,7 +1358,7 @@ Implementation and tests: [gateway-versus-prompt-only harness](../tests/support/
 
 ## Browser and recovery drills
 
-These drills check correctness. The load and scaling experiment remains deferred.
+These drills check correctness. Load is measured separately in the [performance report](performance.md).
 The local Compose stack uses Caddy, Dex, API, worker, retail simulator and PostgreSQL,
 with separate app/retail migration owners and runtime logins.
 
@@ -1824,6 +1823,16 @@ Development used 400 items (100 each from ClaimVerify, ExpertQA, RAGTruth and
 WiCE). Five arms compared Haiku entailment with Luna entailment and Luna's
 upstream-adapted prompt, each Luna prompt at low and high effort. Before test,
 development selection preferred false-pass ≤ 0.10 and then higher pooled κ.
+
+| Development arm (400 items) | Macro balanced accuracy | Pooled κ | Pooled false-pass |
+|---|---:|---:|---:|
+| Haiku entailment (selected) | 0.714 | 0.432 | 0.068 |
+| Luna entailment, low effort | 0.685 | 0.375 | 0.105 |
+| Luna entailment, high effort | 0.746 | 0.468 | 0.120 |
+| Luna upstream-adapted prompt, low effort | 0.756 | 0.511 | 0.188 |
+| Luna upstream-adapted prompt, high effort | 0.743 | 0.501 | 0.233 |
+
+The three Luna arms with higher κ than the selected arm passed 12–23% of unsupported claims.
 Development recorded 11 `invalid_output` errors, all from Haiku. The selected
 Haiku entailment arm ran on all 1,538 registered test items
 (400 each from the first three constituents and 338 from WiCE).
@@ -1859,8 +1868,8 @@ trained checkpoint to exceed base +0.005 (0.5625). It also selected step 0, and
 finished at 0.5347, a drop of 0.0228. The `validation_drop_gt_0.02` stability
 check prevented export of a v2 artifact. A local training attempt stopped before a
 checkpoint under host memory pressure, and the first cloud launch stopped at
-`private_output_containment`. Estimated cloud compute was about $5.3 across
-both runs, including idle time from the failed launch.
+`private_output_containment`. Training ran on AWS EC2 (`c7i.4xlarge`, CPU only); estimated
+compute was about $5.3 across both runs, including idle time from the failed launch.
 
 Both recipes were negative on internal validation. The checkpoint comparison
 has no 95% CI in the run record. Mined negatives may include relevant passages.

@@ -34,13 +34,13 @@ Terraform (AWS) · GitHub Actions.
 | | What it shows | Model calls |
 |---|---|---|
 | Recording: live agent (plays below the table; [download](docs/assets/policyops-live-agent.webm)) | GPT-6-Luna reads the customer and the order, searches the cancellation policy and proposes a cited cancellation. Staff enter simulated consent, a separate reviewer approves, and the retail simulator returns a verified receipt. Recorded on the opt-in [local live-agent profile](docs/deployment.md#local-live-agent-profile). | 6 calls, estimated USD 0.0022 |
-| [Live demo](https://52-11-210-0.sslip.io) | The review half of the workflow on a public host: open the seeded address-change proposal, enter simulated consent as the analyst, approve as the reviewer and see the receipt. [Sign-in details](docs/deployment.md#public-credentials-and-fixture-reset). | None; the host holds no provider keys |
+| Live demo (offline; redeployed on request) | The review half of the workflow on a public host: open the seeded address-change proposal, enter simulated consent as the analyst, approve as the reviewer and see the receipt. It ran on AWS from 2026-11-15 to 2026-12-10 and can be redeployed with the [Terraform runbook](docs/deployment.md). | None; the host holds no provider keys |
 | [Recording: demo walkthrough](docs/assets/policyops-demo.webm) | The same review flow, recorded. | None |
 
 [policyops-live-agent.webm](https://github.com/user-attachments/assets/a243841c-6e7d-41f5-98ad-ed18fae52147)
 
-The demo runs on one host with fictional data, restricted demo roles, a nightly reset and
-no SLA. [`/release`](https://52-11-210-0.sslip.io/release) reports the serving commit.
+When deployed, the demo runs on one host with fictional data, restricted demo roles, a nightly
+reset and no SLA; `/release` reports the serving commit.
 
 <a id="results-at-a-glance"></a>
 
@@ -105,7 +105,7 @@ flowchart LR
 
 | Where | Agent |
 |---|---|
-| Public demo | No model runtime. A seeded proposal exercises consent, approval and execution. |
+| Public demo (when deployed) | No model runtime. A seeded proposal exercises consent, approval and execution. |
 | Default `docker compose up` | No model runtime. It seeds fictional identities and a case; the [browser exercise](docs/operations.md#real-browser-workbench-acceptance) creates a deterministic proposal. A new investigation returns `runtime.unconfigured`. |
 | Opt-in local live-agent profile | The LangGraph investigation with GPT-6-Luna at low effort and the `tool-contract-v1r1` profile by default; a run reserves at most USD 0.012096. [Setup](docs/deployment.md#local-live-agent-profile) |
 | CI | Scripted provider replies on eight development scenarios through the real graph and grader. No model calls. |
@@ -249,7 +249,7 @@ integration suites on Ubuntu, with no model calls.
 
 ## Limits
 
-- Fictional data and simulated commerce on a single demo host with no SLA.
+- Fictional data and simulated commerce on a single demo host with no SLA; the host is offline between redeployments.
 - The public demo runs no model. Model-driven runs are local and opt-in.
 - Workbench agent results come from single-turn scenarios derived from public retail data, on
   low-cost models. The headline grades the agent's first consequential attempt; other studies

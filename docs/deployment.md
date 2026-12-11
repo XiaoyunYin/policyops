@@ -1,9 +1,11 @@
 # AWS public fictional demo
 
-**Status.** Continuous deployment was adopted during the 2026-11-23 to 24 drills. Since
-then the host considers eligible green runtime commits on `main` through
+**Status.** The demo host ran from 2026-11-15 to 2026-12-10 and was then torn down with
+`terraform destroy`; it can be redeployed with the runbook below, at a new address.
+While it ran, continuous deployment (adopted during the 2026-11-23 to 24 drills) considered
+eligible green runtime commits on `main` through
 [continuous deployment](#continuous-deployment), with a live verify gate and automatic
-same-schema rollback; [`/release`](https://52-11-210-0.sslip.io/release) reports the serving commit,
+same-schema rollback; `/release` reported the serving commit,
 and the [live drill results](#rollback-drill-and-trust) record promotion and rollback timings.
 
 **First deployment (historical).** The demo was first verified live on 2026-11-15 at
@@ -531,7 +533,7 @@ $env:TEMP = $env:TMP = $env:npm_config_cache = $env:POLICYOPS_TEMP_DIR
 $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:NODE_DISABLE_COMPILE_CACHE = '1'
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:POLICYOPS_TEMP_DIR 'playwright-browsers'
-$env:POLICYOPS_DEMO_ORIGIN = 'https://52-11-210-0.sslip.io'
+$env:POLICYOPS_DEMO_ORIGIN = 'https://<demo-hostname>'
 node .\demo\record-demo.ts --password-dir 'D:\path\to\demo-passwords'
 ```
 
